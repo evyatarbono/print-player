@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Print player</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#d0a85c">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Print player">
+<meta property="og:description" content="Open a 3MF, G-code or STL file and watch it print, layer by layer. Files stay on your device.">
+<meta property="og:url" content="https://evyatarbono.github.io/print-player/">
+<meta property="og:image" content="https://evyatarbono.github.io/print-player/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="description" content="Play a 3D print layer by layer from a sliced or unsliced 3MF. Files stay on this device.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light;--bg:#e9e6e1;--panel:#fff;--ink:#1d1b1c;--soft:#5d5859;--line:#d3cdc7;--red:#de4343;--btn:#c22f2f}
+@supports (color:light-dark(#fff,#000)){:root{color-scheme:light dark;--bg:light-dark(#e9e6e1,#3b393b);--panel:light-dark(#fff,#242325);--ink:light-dark(#1d1b1c,#f4f1ee);--soft:light-dark(#5d5859,#bdb6b4);--line:light-dark(#d3cdc7,#4b484a);--red:#de4343;--btn:#c22f2f}}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:minmax(300px,1fr) auto;overflow-x:clip}
+#stage{position:relative;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}
+canvas:active{cursor:grabbing}
+#head{position:absolute;left:12px;top:12px;padding:8px 12px 10px;border-radius:10px;background:color-mix(in srgb,var(--bg) 85%,transparent);pointer-events:none;max-width:min(60%,420px)}
+h1{font:600 clamp(24px,4vw,36px)/1.05 Bahnschrift,"Segoe UI",system-ui,sans-serif;margin:0 0 10px}
+#layer{font:600 20px/1.2 Bahnschrift,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#now{color:var(--soft);display:flex;gap:8px;align-items:center;margin-top:2px}
+#now i,.key i{width:12px;height:12px;border-radius:50%;flex:none;border:1px solid var(--soft)}
+#views{position:absolute;right:16px;top:16px;display:grid;gap:6px}
+#load{position:absolute;inset:auto 0 40%;text-align:center;font-weight:500}
+#panel{background:var(--panel);padding:14px max(16px,3vw) 12px}
+#in{max-width:1240px;margin:auto;display:grid;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+button,select{font:500 16px/1 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;height:44px;padding:0 14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#play{background:var(--btn);border-color:var(--btn);color:#fff;font-weight:600;width:104px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.sl{display:grid;grid-template-columns:104px minmax(0,1fr) 160px;gap:12px;align-items:center}
+.sl output{text-align:end;font-variant-numeric:tabular-nums;color:var(--soft)}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--red)}
+label.ck{display:flex;gap:8px;align-items:center;height:44px;cursor:pointer}
+.ck input{width:20px;height:20px;accent-color:var(--red)}
+.grp{display:flex;gap:6px}
+#key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}.key{display:flex;gap:6px;align-items:center}
+#note{margin:0;font-size:14px;color:var(--soft)}
+@media(max-width:600px){#head{left:4px;top:4px;right:4px;max-width:none;width:fit-content;padding:6px 10px}#head h1{margin-bottom:4px}#layer{font-size:18px}#views{top:auto;bottom:10px;left:10px;right:10px;grid-auto-flow:column;grid-auto-columns:1fr}#views button{padding:0 10px;font-size:14px}.sl{grid-template-columns:minmax(0,1fr) auto;gap:0 10px}.sl input{grid-column:1/-1;grid-row:2}body{height:auto;grid-template-rows:62vh auto;grid-template-rows:62svh auto}}
+[hidden]{display:none!important}
+#name{overflow-wrap:anywhere;font-size:clamp(20px,3vw,30px)}#rough{display:inline-block;background:#f5c33b;color:#1d1b1c;font-weight:600;border-radius:6px;padding:2px 10px;margin-bottom:8px}
+#load{z-index:2;pointer-events:none}body:not(.on){grid-template-rows:1fr;height:100%}body:not(.on) #panel,body:not(.on) #head,body:not(.on) #views,body:not(.on) canvas{display:none}body.on #home{display:none}
+#home{position:absolute;inset:0;display:grid;place-items:center;padding:24px 16px;overflow:auto;background:var(--bg)}
+#home{align-content:safe center;gap:16px}#how{width:min(100%,620px);background:var(--panel);border-radius:14px;padding:0 20px}#how summary{padding:14px 0;font-weight:600;cursor:pointer}#how p{margin:0 0 12px}#legal{margin:0;font-size:14px;color:var(--soft);text-align:center}
+#drop{width:min(100%,620px);text-align:center;background:#d0a85c;color:#1d1b1c;border-radius:18px;padding:clamp(28px,6vw,56px) 24px;background-image:linear-gradient(#0000001a 1px,transparent 1px),linear-gradient(90deg,#0000001a 1px,transparent 1px);background-size:32px 32px;background-position:center}
+#drop h1{font-size:clamp(32px,6vw,48px);margin:0 0 12px}#drop p{margin:0 auto 20px;max-width:44ch}#drop p:last-child{margin:20px auto 0;font-size:15px}
+.open{background:var(--btn)!important;color:#fff!important;border-color:var(--btn)!important;font-weight:600}
+body.drag::after{content:"Drop the file to open it";position:fixed;inset:12px;display:grid;place-items:center;border:4px dashed var(--red);border-radius:18px;background:color-mix(in srgb,var(--bg) 85%,transparent);font-size:28px;font-weight:600;z-index:9}
+#err{background:#fff;color:#8f1d1d;border-radius:10px;padding:10px 14px;margin:0 auto 18px;max-width:46ch;font-weight:600}
+</style></head><body>
+<div id="stage"><canvas id="c" tabindex="0" aria-label="3D view of the print. Drag to turn, scroll or pinch to zoom."></canvas>
+<div id="head"><h1 id="name"></h1><div id="rough" hidden>Rough preview, not sliced</div><div id="layer"></div><div id="now"></div></div>
+<div id="views" role="group" aria-label="View"></div><div id="home"><div id="drop"><h1>Print player</h1><p>Open a 3D print file and watch it print, layer by layer.</p><div id="err" role="alert" hidden></div><button id="pick" class="open">Open a file</button><p>Or drop it anywhere on this page. A sliced <b>.gcode.3mf</b> or <b>.gcode</b> shows the exact path. An unsliced <b>.3mf</b> or <b>.stl</b> shows a rough preview. Files stay on this device.</p></div>
+<details id="how"><summary>How it works</summary>
+<p><b>Sliced files</b> already hold every move the nozzle will make, so you see the planned path, with its colours, pauses and supports. In Bambu Studio, slice the plate, then choose File &gt; Export &gt; Export plate sliced file.</p>
+<p><b>Unsliced files</b> hold only the shape. Print player draws a rough version of the layers and leaves out supports and extra walls. Its times are guesses.</p>
+<p><b>Your files are private.</b> They are read inside your browser and are never uploaded.</p>
+<p>It shows the plan, so it can’t predict problems such as stringing or a print coming loose.</p></details>
+<p id="legal">Not affiliated with any print company or program.</p></div><div id="load" role="status" hidden></div><input type="file" id="file" accept=".3mf,.gcode,.gco,.stl" hidden aria-label="Print file"></div>
+<div id="panel"><div id="in">
+<div class="row"><button id="other">Open file</button><label id="pl" hidden>Plate <select id="plate"></select></label><button id="play">Play</button>
+<div class="grp"><button id="prev" aria-label="Previous layer">− layer</button><button id="next" aria-label="Next layer">+ layer</button></div>
+<label>Speed <select id="speed"><option value="1">Real time</option><option value="10">10×</option><option value="60">60×</option><option value="120" selected>120×</option><option value="600">600×</option></select></label>
+<label>Jump to <select id="jump"></select></label></div>
+<div class="sl"><label for="time">Whole print</label><input type="range" id="time" min="0" max="1000" step="any"><output id="to"></output></div>
+<div class="sl"><label for="inl">This layer</label><input type="range" id="inl" min="0" max="1000" step="any"><output id="lo"></output></div>
+<div class="row"><div class="grp" role="group" aria-label="Colour lines by"><button id="cf" aria-pressed="true">Filament colours</button><button id="ct" aria-pressed="false">Line types</button></div>
+<label class="ck"><input type="checkbox" id="only">Only this layer</label><label class="ck"><input type="checkbox" id="trav">Show travel moves</label></div>
+<div id="key"></div>
+<p id="note"></p>
+</div></div>
+<script>
+{
+// Reads a sliced file (.gcode.3mf, .gcode) exactly, or an unsliced one (.3mf, .stl) as a rough preview.
+function workerMain(){
+const say=m=>postMessage({progress:m}),bad=m=>{const e=Error(m);e.friendly=true;return e};
+// ---------- zip ----------
+async function zipList(f){
+ const n=Math.min(f.size,66000),b=new DataView(await f.slice(f.size-n).arrayBuffer());let i=n-22;while(i>=0&&b.getUint32(i,true)!==0x06054b50)i--;
+ if(i<0)throw bad('This 3MF is damaged or incomplete.');
+ const cnt=b.getUint16(i+10,true),sz=b.getUint32(i+12,true),off=b.getUint32(i+16,true),c=new DataView(await f.slice(off,off+sz).arrayBuffer()),td=new TextDecoder(),o=new Map();let p=0;
+ for(let k=0;k<cnt&&p+46<=c.byteLength;k++){const nl=c.getUint16(p+28,true),x=c.getUint16(p+30,true),cm=c.getUint16(p+32,true);
+  o.set(td.decode(new Uint8Array(c.buffer,p+46,nl)).replace(/^\//,''),{m:c.getUint16(p+10,true),cs:c.getUint32(p+20,true),us:c.getUint32(p+24,true),at:c.getUint32(p+42,true)});p+=46+nl+x+cm}
+ return o}
+async function zipStream(f,e){const h=new DataView(await f.slice(e.at,e.at+30).arrayBuffer()),s=e.at+30+h.getUint16(26,true)+h.getUint16(28,true),b=f.slice(s,s+e.cs);return e.m===0?b.stream():b.stream().pipeThrough(new DecompressionStream('deflate-raw'))}
+const zipText=async(f,z,n)=>z.has(n)?new Response(await zipStream(f,z.get(n))).text():'';
+// ---------- shared path sink ----------
+const TOL=.025;
+class Grow{constructor(T){this.T=T;this.a=new T(65536);this.n=0}push(v){if(this.n===this.a.length){const b=new this.T(this.n*2);b.set(this.a);this.a=b}this.a[this.n++]=v}done(){return this.a.slice(0,this.n)}}
+class Sink{
+ constructor(){this.p=new Grow(Float32Array);this.t=new Grow(Float64Array);this.s=new Grow(Uint8Array);this.ls=[];this.feats=[];this.used=[];this.k=-1;this.r=[];this.x=this.y=0;this.box=[1e9,1e9,-1e9,-1e9];this.all=[1e9,1e9,-1e9,-1e9];this.fl=new Map()}
+ slot(n){let i=this.used.indexOf(n);if(i<0){this.used.push(n);i=this.used.length-1}return Math.min(i,7)}
+ feat(n){let i=this.feats.indexOf(n);if(i<0&&this.feats.length<15){this.feats.push(n);i=this.feats.length-1}return i<0?15:i}
+ add(x,y,l,f,tool,w,ext,nom,fx,fy){ // from fx,fy to x,y
+  const s=ext?this.feat(f)|this.slot(tool)<<4|128:0,k=l*1e6+s*1e3+(ext?Math.round(w*100):0);
+  if(k!==this.k){this.flush();this.k=k;this.l=l;this.st=s;this.w=ext?Math.round(w*100):0;if(ext){this.r.push(fx,fy,nom);
+   for(const b of[this.all].concat(/^(Prime tower|Skirt|Brim|Custom)/.test(f)?[]:[this.box])){b[0]=Math.min(b[0],fx);b[1]=Math.min(b[1],fy);b[2]=Math.max(b[2],fx);b[3]=Math.max(b[3],fy)}
+   if(!this.fl.has(f))this.fl.set(f,new Set());this.fl.get(f).add(l+1);this.main=!/^(Prime tower|Skirt|Brim|Custom)/.test(f)}}
+  if(!ext)this.r=[x,y,nom];else{this.r.push(x,y,nom);const b=this.main?this.box:this.all;if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}}
+ out(x,y,n){while(this.ls.length<=this.l)this.ls.push(this.t.n);this.p.push(x);this.p.push(y);this.p.push(0);this.p.push(this.w);this.t.push(n);this.s.push(this.st)}
+ flush(){const r=this.r,n=r.length/3;if(!n)return;if(!(this.st&128))this.out(r[0],r[1],r[2]);else{let s=0;
+   while(s<n-1){let e=s+1;for(;e+1<n&&e-s<40;e++){const ax=r[s*3],ay=r[s*3+1],dx=r[e*3+3]-ax,dy=r[e*3+4]-ay,L=dx*dx+dy*dy;let ok=true;
+     for(let m=s+1;m<=e&&ok;m++){const px=r[m*3]-ax,py=r[m*3+1]-ay,u=L?Math.max(0,Math.min(1,(px*dx+py*dy)/L)):0;ok=Math.hypot(px-u*dx,py-u*dy)<=TOL}if(!ok)break}
+    this.out(r[e*3],r[e*3+1],r[e*3+2]);s=e}}
+  this.r=[]}
+}
+const BASIC={black:[20,20,22],white:[250,250,250],grey:[140,142,140],red:[215,50,50],orange:[240,125,35],yellow:[245,215,50],green:[40,160,70],teal:[70,160,160],blue:[40,90,200],'light blue':[120,190,235],purple:[130,70,180],pink:[240,130,175],brown:[120,75,45],beige:[225,205,165]};
+const cname=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));let b='',d=1e9;for(const n in BASIC){const e=BASIC[n].reduce((s,v,i)=>s+(v-c[i])**2,0);if(e<d){d=e;b=n}}return b};
+const area=s=>{const p=(Array.isArray(s)?s:String(s||'').split(',')).map(v=>v.split('x').map(Number)).filter(v=>v.length===2&&v.every(isFinite));return p.length?[Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))]:[256,256]};
+const andList=a=>a.length>5?a.slice(0,5).join(', ')+' and more':a.join(' and ');
+function finish(S,{zs,chg,pauses,anch,nom,start,tot,all,cols,bed,printer,grams,rough,shown}){
+ S.flush();const N=S.t.n;while(zs.length>S.ls.length&&S.ls.length)zs.pop();if(N<2||!S.fl.size)throw bad('There is nothing to print in this file.');
+ while(S.ls.length<zs.length)S.ls.push(N);S.ls.length=zs.length;S.ls.push(N);
+ const TOT=tot||Math.max(1,nom-start),A=[[start,0]];let last=null;
+ if(tot)for(const[n,r]of anch){if(r===last)continue;last=r;const t=TOT-r*60,q=A[A.length-1];if(t>q[1]+1&&n<nom&&n>q[0]&&t<TOT)A.push([n,t])}
+ A.push([Math.max(nom,A[A.length-1][0]+1e-6),TOT]);
+ const map=n=>{let a=0,b=A.length-2;while(a<b){const m=(a+b+1)>>1;if(A[m][0]<=n)a=m;else b=m-1}const[p,q]=A[a],[r,s]=A[a+1];return Math.min(TOT,Math.max(0,q+(n-p)*(s-q)/(r-p)))};
+ const T=S.t.done();for(let i=0,p=0;i<N;i++)p=T[i]=Math.max(p,map(T[i]));
+ const fil=S.used.slice(0,8).map(n=>{const c=(cols[n]||'').trim().slice(0,7);const h=/^#[0-9a-f]{6}$/i.test(c)?c:'#9a9a9a';return{color:h,name:cname(h)}});
+ for(const n of new Set(fil.map(f=>f.name))){const g=fil.filter(f=>f.name===n);if(g.length>1)g.forEach((f,i)=>f.name+=' '+(i+1))}
+ const L=zs.length,mid=Math.floor((L+1)/2)||1,ch=chg.map((c,i)=>[c,i]).filter(([c])=>S.used.includes(c[1])),jumps=[['Start of the print',1]];
+ for(const[c,i]of ch.length<=6?ch:[...ch.slice(0,5),ch[ch.length-1]])jumps.push([`Change to ${fil[S.slot(c[1])].name} (layer ${c[0]+1})`,'c'+i]);
+ pauses.slice(0,5).forEach((p,i)=>jumps.push([`Pause before layer ${p[0]+1}`,'p'+i]));
+ const sup=[...S.fl].filter(([n])=>n.startsWith('Support')).flatMap(([,v])=>[...v]).sort((a,b)=>a-b);if(sup.length)jumps.push([`First supports (layer ${sup[0]})`,sup[0]]);
+ const sp=[...S.fl.get('Sparse infill')||[]].sort((a,b)=>a-b);if(sp.length)jumps.push([`Infill (layer ${sp[sp.length>>1]})`,sp[sp.length>>1]]);
+ if(L>2)jumps.push([`Halfway up (layer ${mid})`,mid]);jumps.push(['Finished','end']);
+ const ps=pauses.length?` The printer pauses before layer ${andList(pauses.map(p=>p[0]+1))} until someone resumes it; that wait is not in the clock.`:'';
+ const note=rough?`Drawn from the model’s shape with ${shown}. It leaves out supports, extra walls and the prime tower, and the time is only a rough guess.${ps}`
+  :`The sliced path${printer?' for the '+printer:''}: ${L.toLocaleString('en')} layers${grams?`, ${grams.toFixed(1)} g`:''}, ${sup.length?`supports in layers ${sup[0]} to ${sup[sup.length-1]}`:'no supports'}.${ps} The clock starts at layer 1${all>tot&&tot?`, after about ${Math.max(1,Math.round((all-tot)/60))} min of preparation`:''}. This is the planned path, not a live print.`;
+ let b=S.box;if(b[0]>b[2])b=S.all;const f=S.feats.slice();while(f.length<16)f.push('Custom');
+ const D={n:N,features:f,filaments:fil,bed,box:[...b,Math.max(...zs.slice(-1),zs[0])],jumps,layerStart:S.ls,z:zs,changes:chg.map(c=>[c[0],c[1],map(c[2])+.5]),pauses:pauses.map(p=>map(p[1])),total:TOT,rough:!!rough,note};
+ const pts=S.p.done(),style=S.s.done();postMessage({D,pts,T,style},[pts.buffer,T.buffer,style.buffer])}
+// ---------- sliced G-code ----------
+const secs=s=>[...String(s).matchAll(/(\d+)\s*([dhms])/g)].reduce((a,[,v,u])=>a+v*{d:86400,h:3600,m:60,s:1}[u],0);
+const ALIAS={'External perimeter':'Outer wall','Perimeter':'Inner wall','Internal infill':'Sparse infill','Solid infill':'Internal solid infill','Top solid infill':'Top surface','Bridge infill':'Bridge','Overhang perimeter':'Overhang wall','Support material':'Support','Support material interface':'Support interface','Skirt/Brim':'Skirt','Wipe tower':'Prime tower'};
+async function gcode(stream,size){
+ const S=new Sink(),C={},zs=[],chg=[],pauses=[],anch=[];let x=0,y=0,z=0,f=1000,E=0,rel=true,abs=true,fe='Custom',w=.45,tool=0,l=-1,nom=0,start=0,stop=false,got=0,mark=0,tail='',h=0;
+ const num=/([XYZEFIJ])(-?\d*\.?\d+)/g;
+ const line=s=>{
+  if(stop&&s[0]!==';')return;const c0=s[0];
+  if(c0===';'){
+   if(s.startsWith('; CHANGE_LAYER')||s.startsWith(';LAYER_CHANGE')){l++;if(!l)start=nom;zs[l]=z;return}
+   let m;if(m=/^; ?(?:Z_HEIGHT: ?|Z:)([\d.]+)/.exec(s)){if(l>=0)zs[l]=+m[1];return}
+   if(m=/^; ?(?:FEATURE: ?|TYPE:)(.*)/.exec(s)){fe=m[1].trim();fe=ALIAS[fe]||fe;return}
+   if(m=/^; ?(?:LINE_WIDTH: ?|WIDTH:)([\d.]+)/.exec(s)){w=+m[1]||w;return}
+   if(s.startsWith('; MACHINE_END_GCODE_START')&&l>=0){stop=true;return}
+   if((l<0||stop||s.includes(' = '))&&s.length<8000&&(m=/^; ([^=:]+?)\s*[=:]\s*(.*)/.exec(s))&&!(m[1]in C))C[m[1]]=m[2].trim();
+   return}
+  let m;
+  if(c0==='G'&&(s[1]==='1'||s[1]==='0'||s[1]==='2'||s[1]==='3')&&(s[2]===' ')){
+   let q=s.indexOf(';');const t=q<0?s:s.slice(0,q);let nx=x,ny=y,nz=z,e=0,I=null,J=null;num.lastIndex=0;
+   while(m=num.exec(t)){const v=+m[2];switch(m[1]){case'X':nx=abs?v:x+v;break;case'Y':ny=abs?v:y+v;break;case'Z':nz=abs?v:z+v;break;case'E':if(rel)e=v;else{e=v-E;E=v}break;case'F':f=v||f;break;case'I':I=v;break;case'J':J=v}}
+   const d=Math.hypot(nx-x,ny-y),L=d||Math.abs(nz-z)||Math.abs(e);
+   if(s[1]>'1'&&e>0&&l>=0&&(I!==null||J!==null)){
+    const cx=x+(I||0),cy=y+(J||0),R=Math.hypot(x-cx,y-cy),a0=Math.atan2(y-cy,x-cx),a1=Math.atan2(ny-cy,nx-cx),P=2*Math.PI,ccw=s[1]==='3';let sw=ccw?((a1-a0)%P+P)%P:-(((a0-a1)%P+P)%P);if(Math.abs(sw)<1e-6)sw=ccw?P:-P;
+    const L2=Math.abs(sw)*R,k=Math.max(2,Math.min(400,Math.ceil(Math.max(L2/.4,Math.abs(sw)/.2)))),dt=L2/(f/60);let px=x,py=y;
+    for(let j=1;j<=k;j++){const a=a0+sw*j/k,qx=j===k?nx:cx+R*Math.cos(a),qy=j===k?ny:cy+R*Math.sin(a);S.add(qx,qy,l,fe,tool,w,true,nom+dt*j/k,px,py);px=qx;py=qy}nom+=dt}
+   else{nom+=L/(f/60)+(d?.004:0);if(d&&l>=0)S.add(nx,ny,l,fe,tool,w,e>0,nom,x,y)}
+   x=nx;y=ny;z=nz;return}
+  if(c0==='M'){if(m=/^M73 P\d+ R(\d+)/.exec(s))anch.push([nom,+m[1]]);else if(/^M400 U1\b|^M60[01]\b/.test(s)){if(l>=0)pauses.push([l,nom])}else if(/^M82\b/.test(s))rel=false;else if(/^M83\b/.test(s))rel=true;return}
+  if(s.startsWith('G92')){if(m=/E(-?[\d.]+)/.exec(s))E=+m[1];return}
+  if(s.startsWith('G90')){abs=true;return}if(s.startsWith('G91')){abs=false;return}
+  if((c0==='T'||c0===' ')&&(m=/^\s*T(\d+)(?:\s|$)/.exec(s))){const n=+m[1];if(n<64&&n!==tool){tool=n;if(l>=0){chg.push([l,n,nom]);nom+=30}}}};
+ const rd=stream.pipeThrough(new TextDecoderStream()).getReader();
+ for(;;){const{done,value}=await rd.read();if(done)break;got+=value.length;const a=(tail+value).split('\n');tail=a.pop();for(const s of a)line(s.endsWith('\r')?s.slice(0,-1):s);if(got-mark>4e6){mark=got;say(`Reading the print path… ${size?Math.min(99,Math.round(got/size*100))+'%':''}`)}}
+ if(tail)line(tail);
+ if(l<0)throw bad('I can’t find any layers in this G-code. It needs to come from Bambu Studio, OrcaSlicer or PrusaSlicer.');
+ const mt=/^([^;]*);\s*total estimated time:\s*(.*)/.exec(C['model printing time']||''),alt=C['estimated printing time (normal mode)'],tot=mt?secs(mt[1]):secs(alt||''),all=mt?secs(mt[2]):tot;
+ const gr=(C['total filament weight [g]']||C['total filament used [g]']||'').match(/[\d.]+/g);
+ finish(S,{zs,chg,pauses,anch,nom,start,tot,all,cols:(C.filament_colour||C.extruder_colour||'').split(';'),bed:area(C.printable_area||C.bed_shape),printer:(C.printer_model||'').replace('Bambu Lab ',''),grams:gr?gr.reduce((a,b)=>a+ +b,0):0})}
+// ---------- unsliced models ----------
+const mulT=(a,b)=>{const o=[];for(let i=0;i<4;i++)for(let j=0;j<3;j++)o.push(b[i*3]*a[j]+b[i*3+1]*a[3+j]+b[i*3+2]*a[6+j]+(i===3?a[9+j]:0));return o},ID=[1,0,0,0,1,0,0,0,1,0,0,0]; // apply b first, then a
+const tf=s=>{const v=(s||'').trim().split(/\s+/).map(Number);return v.length===12&&v.every(isFinite)?v:ID};
+const at=(s,n)=>{const m=new RegExp('(?:^|[\\s:])'+n+'="([^"]*)"').exec(s);return m?m[1]:null};
+function paintSlot(c){ // simple codes only: 4, 8, 0C, 1C, 2C…; mixed triangles use the part's colour
+ if(c==='4')return 1;if(c==='8')return 2;const m=/^([0-9A-F])C$/.exec(c);return m?parseInt(m[1],16)+3:0}
+function parseModel(t){const O=new Map(),items=[];let o=null;const re=/<(object|vertex|triangle|component|item)\s([^>]*)>/g;let m;
+ while(m=re.exec(t)){const a=m[2];switch(m[1]){
+  case'object':o={v:[],t:[],p:[],c:[]};O.set(at(a,'id'),o);break;
+  case'vertex':{const q=/x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"/.exec(a);if(q)o.v.push(+q[1],+q[2],+q[3]);else o.v.push(+at(a,'x'),+at(a,'y'),+at(a,'z'));break}
+  case'triangle':{const q=/v1="(\d+)"\s+v2="(\d+)"\s+v3="(\d+)"/.exec(a);if(q)o.t.push(+q[1],+q[2],+q[3]);else o.t.push(+at(a,'v1'),+at(a,'v2'),+at(a,'v3'));const i=a.indexOf('paint_color="');o.p.push(i<0?0:paintSlot(a.slice(i+13,a.indexOf('"',i+13))));break}
+  case'component':o.c.push({id:at(a,'objectid'),path:(at(a,'path')||'').replace(/^\//,''),m:tf(at(a,'transform'))});break;
+  case'item':if(at(a,'printable')!=='0')items.push({id:at(a,'objectid'),m:tf(at(a,'transform'))})}}
+ return{O,items}}
+async function model3mf(f,z,plate){
+ say('Reading the model…');const main='3D/3dmodel.model',files=new Map(),get=async p=>{if(!files.has(p)){if(!z.has(p))throw bad('This 3MF has no 3D model inside.');files.set(p,parseModel(await zipText(f,z,p)))}return files.get(p)};
+ const root=await get(z.has(main)?main:[...z.keys()].find(n=>n.endsWith('.model'))||main),ms=await zipText(f,z,'Metadata/model_settings.config');
+ let cfg={};try{cfg=JSON.parse(await zipText(f,z,'Metadata/project_settings.config')||'{}')}catch{}
+ const obj=new Map();for(const m of ms.matchAll(/<object id="(\d+)">([\s\S]*?)<\/object>/g)){const head=m[2].split('<part ')[0],P=new Map();for(const p of m[2].matchAll(/<part id="(\d+)"([^>]*)>([\s\S]*?)<\/part>/g))P.set(p[1],{sub:at(p[2],'subtype')||'normal_part',ex:+(/key="extruder" value="(\d+)"/.exec(p[3])||[])[1]||0});obj.set(m[1],{ex:+(/key="extruder" value="(\d+)"/.exec(head)||[])[1]||1,P})}
+ const plates=[...ms.matchAll(/<plate>([\s\S]*?)<\/plate>/g)].map(m=>[...m[1].matchAll(/<model_instance>([\s\S]*?)<\/model_instance>/g)].map(i=>(/key="object_id" value="(\d+)"/.exec(i[1])||[])[1]+'/'+((/key="instance_id" value="(\d+)"/.exec(i[1])||[])[1]||0)));
+ const cnt={},items=root.items.map(i=>({...i,key:i.id+'/'+(cnt[i.id]=(cnt[i.id]??-1)+1)}));
+ const full=plates.map((p,i)=>[i,p]).filter(([,p])=>p.some(k=>items.some(i=>i.key===k)));if(full.length>1)postMessage({plates:full.map(([i])=>i+1)});
+ const pi=full.length?(full.some(([i])=>i===plate-1)?plate-1:full[0][0]):-1,use=pi<0?items:items.filter(i=>plates[pi].includes(i.key));
+ const bed=area(cfg.printable_area),cols=Math.max(1,Math.ceil(Math.sqrt(plates.length))),ox=pi<0?0:pi%cols*bed[0]*1.2,oy=pi<0?0:-Math.floor(pi/cols)*bed[1]*1.2,parts=[];
+ const walk=async(file,id,m,set,partId)=>{const o=(await get(file)).O.get(id);if(!o)return;if(o.t.length){const pt=set&&set.P.get(partId||id)||{sub:'normal_part',ex:0};if(pt.sub==='normal_part'||pt.sub==='negative_part')parts.push({o,m,neg:pt.sub==='negative_part',col:(pt.ex||set&&set.ex||1)-1})}for(const c of o.c)await walk(c.path||file,c.id,mulT(m,c.m),set,c.id)};
+ const rootName=[...files.keys()][0];for(const i of use)await walk(rootName,i.id,i.m,obj.get(i.id));
+ const pauses=[];const cg=[...(await zipText(f,z,'Metadata/custom_gcode_per_layer.xml')).matchAll(/<plate>([\s\S]*?)<\/plate>/g)].map(m=>m[1]).find(s=>pi<0||new RegExp('plate_info id="'+(pi+1)+'"').test(s));
+ if(cg)for(const m of cg.matchAll(/<layer ([^>]*)>/g))if(at(m[1],'type')==='1')pauses.push(+at(m[1],'top_z'));
+ rough(parts,cfg,bed,[ox,oy],pauses)}
+function stl(buf){const d=new DataView(buf),n=buf.byteLength>84?d.getUint32(80,true):0,v=[],t=[];
+ if(84+n*50===buf.byteLength&&n)for(let i=0;i<n;i++)for(let k=0;k<3;k++){for(let j=0;j<3;j++)v.push(d.getFloat32(84+i*50+12+k*12+j*4,true));t.push(i*3+k)}
+ else for(const m of new TextDecoder().decode(buf).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)){v.push(+m[1],+m[2],+m[3]);t.push(t.length)}
+ if(t.length<3)throw bad('I can’t read this STL file.');return{v,t,p:new Array(t.length/3).fill(0),c:[]}}
+const cut=(A,a,b)=>{const o=[];for(const i of A){if(i[1]<=a||i[0]>=b){o.push(i);continue}if(i[0]<a)o.push([i[0],a,i[2]]);if(i[1]>b)o.push([b,i[1],i[2]])}return o};
+const both=(A,B)=>{const o=[];for(const i of A)for(const j of B){const a=Math.max(i[0],j[0]),b=Math.min(i[1],j[1]);if(b>a)o.push([a,b,i[2]])}return o};
+const join=A=>{if(A.length<2)return A;A.sort((p,q)=>p[0]-q[0]);const o=[A[0].slice()];for(let i=1;i<A.length;i++){const l=o[o.length-1];if(A[i][2]===l[2]&&A[i][0]-l[1]<.02)l[1]=Math.max(l[1],A[i][1]);else o.push(A[i].slice())}return o};
+const gap=(A,v)=>A.some(i=>Math.abs(i[0]-v)<.01||Math.abs(i[1]-v)<.01)?.45:.1;
+const less=(A,B)=>{for(const j of B)A=cut(A,j[0],j[1]);return A};
+function rough(parts,cfg,bed,org,pz){
+ if(!parts.some(p=>!p.neg))throw bad('There is no printable model on this plate.');
+ const one=(k,d)=>{const v=parseFloat(Array.isArray(cfg[k])?cfg[k][0]:cfg[k]);return isFinite(v)&&v>0?v:d},h=one('layer_height',.2),h0=one('initial_layer_print_height',h),W=.45,shell=Math.max(1,Math.round(one('top_shell_layers',4))),dens=Math.min(1,(parseFloat(cfg.sparse_infill_density)||0)/100||(cfg.sparse_infill_density===undefined?.15:0)),every=dens>0?Math.max(1,Math.round(1/dens)):0;
+ // world triangles
+ let nt=0;for(const p of parts)nt+=p.o.t.length/3;const flats=[],dirz=new Int8Array(nt),V=new Float64Array(nt*9),zl=new Float64Array(nt),zh=new Float64Array(nt),pc=new Uint16Array(nt),co=new Uint8Array(nt);let k=0,b=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
+ parts.forEach((p,pi)=>{const m=p.m,{v,t}=p.o,det=m[0]*(m[4]*m[8]-m[5]*m[7])-m[1]*(m[3]*m[8]-m[5]*m[6])+m[2]*(m[3]*m[7]-m[4]*m[6]),flip=det<0!==p.neg;
+  for(let i=0;i<t.length;i+=3,k++){let lo=1e9,hi=-1e9;for(let j=0;j<3;j++){const q=t[i+(flip?2-j:j)]*3,x=v[q],y=v[q+1],z=v[q+2],X=x*m[0]+y*m[3]+z*m[6]+m[9]-org[0],Y=x*m[1]+y*m[4]+z*m[7]+m[10]-org[1],Z=x*m[2]+y*m[5]+z*m[8]+m[11];V[k*9+j*3]=X;V[k*9+j*3+1]=Y;V[k*9+j*3+2]=Z;lo=Math.min(lo,Z);hi=Math.max(hi,Z);if(!p.neg){b[0]=Math.min(b[0],X);b[1]=Math.min(b[1],Y);b[2]=Math.min(b[2],Z);b[3]=Math.max(b[3],X);b[4]=Math.max(b[4],Y);b[5]=Math.max(b[5],Z)}}
+   zl[k]=lo;zh[k]=hi;pc[k]=pi;if(hi-lo<1e-3&&!p.neg&&p.o.p[i/3]&&p.o.p[i/3]-1!==p.col){flats.push(k);dirz[k]=(V[k*9+3]-V[k*9])*(V[k*9+7]-V[k*9+1])-(V[k*9+4]-V[k*9+1])*(V[k*9+6]-V[k*9])>0?1:-1}co[k]=p.o.p[i/3]?p.o.p[i/3]-1:p.col}});
+ const off=b[0]<-1||b[1]<-1||b[3]>bed[0]+1||b[4]>bed[1]+1,sx=off?bed[0]/2-(b[0]+b[3])/2:0,sy=off?bed[1]/2-(b[1]+b[4])/2:0,sz=off||b[2]<-.01||cfg.__drop?-b[2]:0,top=b[5]+sz;
+ if(!(top>.05)||!isFinite(top))throw bad('This model is too flat to slice.');const L=Math.max(1,Math.round((top-h0)/h)+1);if(L>8000)throw bad('This model needs more than 8,000 layers, which is too many for the preview.');
+ const zs=Array.from({length:L},(_,i)=>+(h0+i*h).toFixed(3)),order=Uint32Array.from({length:nt},(_,i)=>i).sort((a,b)=>zl[a]-zl[b]);
+ const segs=[],sets=[[],[]],R=Math.SQRT1_2;let act=[],oi=0;
+ for(let l=0;l<L;l++){if(l%25===0)say(`Working out the layers… ${Math.round(l/L*100)}%`);
+  const zc=Math.max(1e-4,(l?zs[l]-h/2:h0/2))-sz;while(oi<nt&&zl[order[oi]]<=zc)act.push(order[oi++]);act=act.filter(i=>zh[i]>zc);
+  const s=[];for(const i of act){let P=null,Q=null;for(let j=0;j<3;j++){const a=i*9+j*3,c=i*9+(j+1)%3*3,ua=V[a+2]>zc,uc=V[c+2]>zc;if(ua===uc)continue;const lo=ua?c:a,hi=ua?a:c,u=(zc-V[lo+2])/(V[hi+2]-V[lo+2]),pt=[V[lo]+(V[hi]-V[lo])*u+sx,V[lo+1]+(V[hi+1]-V[lo+1])*u+sy];if(ua)P=pt;else Q=pt}
+   if(P&&Q&&(P[0]!==Q[0]||P[1]!==Q[1]))s.push([P[0],P[1],Q[0],Q[1],pc[i],co[i]])}
+  segs.push(s);
+  for(let a=0;a<2;a++){const X=[];for(const q of s){const u1=(a?q[0]-q[1]:q[0]+q[1])*R,v1=(a?q[0]+q[1]:q[1]-q[0])*R,u2=(a?q[2]-q[3]:q[2]+q[3])*R,v2=(a?q[2]+q[3]:q[3]-q[2])*R;if(v1===v2)continue;const lo=Math.min(v1,v2),hi=Math.max(v1,v2);for(let n=Math.ceil(lo/W-.5);(n+.5)*W<hi;n++){const y=(n+.5)*W;if(y<lo)continue;X.push([q[4],n,u1+(u2-u1)*(y-v1)/(v2-v1),v2>v1?1:-1,q[5]])}}
+   X.sort((p,q)=>p[0]-q[0]||p[1]-q[1]||p[2]-q[2]);const M=new Map(),neg=[];let wn=0,st=null;
+   for(let i=0;i<X.length;i++){const c=X[i],n=X[i+1];if(!wn)st=c;wn+=c[3];if(wn===0||!n||n[0]!==c[0]||n[1]!==c[1]){if(wn===0&&c[2]>st[2]){if(parts[c[0]].neg)neg.push([c[1],st[2],c[2]]);else{const A=cut(M.get(c[1])||[],st[2],c[2]);A.push([st[2],c[2],st[4]]);M.set(c[1],A)}}wn=0}}
+   for(const[n,p,q]of neg)if(M.has(n))M.set(n,cut(M.get(n),p,q));
+   for(const i of flats){const up=dirz[i]>0,z=zl[i]+sz;if(up?(zs[l]>z+.01||zs[l]<z-3.5*h+.05):(zs[l]<z+.05||zs[l]>z+3.5*h-.05))continue; // painted flat faces colour the 3 layers behind them
+    const T3=[0,3,6].map(j=>{const X=V[i*9+j]+sx,Y=V[i*9+j+1]+sy;return a?[(X-Y)*R,(X+Y)*R]:[(X+Y)*R,(Y-X)*R]}),lo=Math.min(...T3.map(p=>p[1])),hi=Math.max(...T3.map(p=>p[1]));
+    for(let n=Math.ceil(lo/W-.5);(n+.5)*W<hi;n++){const A=M.get(n);if(!A)continue;const y=(n+.5)*W;let p=1e9,q=-1e9;for(let j=0;j<3;j++){const e=T3[j],f=T3[(j+1)%3];if(e[1]>y===f[1]>y)continue;const u=e[0]+(f[0]-e[0])*(y-e[1])/(f[1]-e[1]);p=Math.min(p,u);q=Math.max(q,u)}
+     if(q>p)M.set(n,[...cut(A,p,q),...both(A,[[p,q]]).map(v=>[v[0],v[1],co[i]])])}}
+   for(const[n,A]of M)M.set(n,join(A));
+   sets[a].push(M)}}
+ // drawing
+ const S=new Sink(),chg=[],pauses=[],E=[];let x=bed[0]/2,y=bed[1]/2,nom=0,tool=-1;pz=pz.slice().sort((a,b)=>a-b);
+ const go=(X,Y,l,f,c,ext,sp)=>{const d=Math.hypot(X-x,Y-y);if(d<1e-4&&!ext)return;nom+=d/sp+(ext?0:.03);S.add(X,Y,l,f,c,W,ext,nom,x,y);x=X;y=Y};
+ const inside=(s,pred,X,Y)=>{const w={};for(const q of s)if(pred(q[4])&&q[1]>Y!==q[3]>Y&&X<q[0]+(q[2]-q[0])*(Y-q[1])/(q[3]-q[1]))w[q[4]]=(w[q[4]]||0)+(q[3]>q[1]?1:-1);return Object.values(w).some(Boolean)};
+ for(let l=0;l<L;l++){if(l%50===0)say(`Drawing the preview… ${Math.round(l/L*100)}%`);
+  while(pz.length&&zs[l]>=pz[0]-.001){pz.shift();pauses.push([l,nom])}
+  let s=segs[l];const t0=nom;
+  // chain the outline
+  const key=(X,Y)=>Math.round((X+1000)*1000)*4e6+Math.round((Y+1000)*1000),starts=new Map();s.forEach((q,i)=>{const n=key(q[0],q[1])+'/'+q[4];(starts.get(n)||starts.set(n,[]).get(n)).push(i)});
+  const seen=new Uint8Array(s.length),loops=[];for(let i=0;i<s.length;i++){if(seen[i])continue;const c=[];let j=i;while(j!==undefined&&!seen[j]){seen[j]=1;c.push(s[j]);const n=starts.get(key(s[j][2],s[j][3])+'/'+s[j][4]);j=n&&n.find(q=>!seen[q])}loops.push(c)}
+  const hasNeg=s.some(q=>parts[q[4]].neg),lines=[];
+  for(const c of loops){const n=c.length,closed=Math.hypot(c[0][0]-c[n-1][2],c[0][1]-c[n-1][3])<.01,N=c.map(q=>{const d=Math.hypot(q[2]-q[0],q[3]-q[1])||1;return[-(q[3]-q[1])/d,(q[2]-q[0])/d]}),off=(a,b)=>{let X=a[0]+b[0],Y=a[1]+b[1],d=X*X+Y*Y;if(d<.3)return[b[0]*W/2,b[1]*W/2];return[X*W/d,Y*W/d]};
+   for(let i=0;i<n;i++){const q=c[i],A=off(i||closed?N[(i+n-1)%n]:N[i],N[i]),B=off(N[i],i<n-1||closed?N[(i+1)%n]:N[i]),g=[q[0]+A[0],q[1]+A[1],q[2]+B[0],q[3]+B[1],q[5]];
+    if(!hasNeg){lines.push(g);continue}const isN=parts[q[4]].neg,m=Math.max(1,Math.ceil(Math.hypot(q[2]-q[0],q[3]-q[1])/.5));
+    for(let j=0;j<m;j++){const u=(j+.5)/m,X=q[0]+(q[2]-q[0])*u,Y=q[1]+(q[3]-q[1])*u;if(isN?inside(s,p=>!parts[p].neg,X,Y):!inside(s,p=>parts[p].neg,X,Y)){const e=u=>[g[0]+(g[2]-g[0])*u,g[1]+(g[3]-g[1])*u];lines.push([...e(j/m),...e((j+1)/m),g[4]])}}}}
+  // infill
+  const a=l%2,M=sets[a][l],near=[1,shell],fill=[[],[],[]];
+  for(const n of[...M.keys()].sort((p,q)=>p-q)){const A=M.get(n),g=d=>l+d<0||l+d>=L?E:sets[a][l+d].get(n)||E;let core=A;for(const d of near)core=both(both(core,g(d)),g(-d));
+   const topS=less(A,g(1)),sol=less(less(A,core),topS),dir=n&1;const put=(i,arr)=>{for(const[p,q,c]of join(arr)){const P=p+gap(A,p),Q=q-gap(A,q);if(Q-P>W*.2)fill[i].push([n,dir?Q:P,dir?P:Q,c])}};
+   put(0,sol);if(every&&n%every===0)put(1,core);put(2,topS)}
+  const colors=[...new Set([...lines.map(q=>q[4]),...fill.flat().map(q=>q[3])])].sort((p,q)=>(q===tool)-(p===tool)||p-q);
+  for(const c of colors){if(c!==tool){if(tool>=0){chg.push([l,c,nom]);nom+=90}tool=c}
+   for(const q of lines)if(q[4]===c){if(Math.hypot(q[0]-x,q[1]-y)>.02)go(q[0],q[1],l,'',c,false,500);go(q[2],q[3],l,'Outer wall',c,true,90)}
+   fill.forEach((F,i)=>{let pn=null;for(const[n,p,q,cc]of F)if(cc===c){const v=(n+.5)*W,P=u=>a?[(u+v)*R,(v-u)*R]:[(u-v)*R,(u+v)*R],A=P(p),B=P(q);const name=i===1?'Sparse infill':l===0?'Bottom surface':i===2?'Top surface':'Internal solid infill';go(A[0],A[1],l,name,c,pn===n-1&&i!==1&&Math.hypot(A[0]-x,A[1]-y)<W*3,180);go(B[0],B[1],l,name,c,true,l?200:80);pn=n}})}
+  nom=Math.max(nom,t0+4);segs[l]=null}
+ finish(S,{zs,chg,pauses,anch:[],nom,start:0,tot:0,all:0,cols:cfg.filament_colour||[],bed,rough:true,shown:`one wall and ${Math.round(dens*100)}% infill at ${h} mm layers`})}
+// ---------- entry ----------
+onmessage=async({data:{file,plate}})=>{try{
+ const head=new Uint8Array(await file.slice(0,4).arrayBuffer()),name=file.name.toLowerCase();
+ if(head[0]===80&&head[1]===75){const z=await zipList(file),g=[...z.keys()].map(n=>/^Metadata\/plate_(\d+)\.gcode$/.exec(n)).filter(Boolean).map(m=>+m[1]).sort((a,b)=>a-b);
+  if(g.length){if(g.length>1)postMessage({plates:g});const e=z.get(`Metadata/plate_${g.includes(plate)?plate:g[0]}.gcode`);await gcode(await zipStream(file,e),e.us)}
+  else await model3mf(file,z,plate)}
+ else if(name.endsWith('.stl')){say('Reading the model…');rough([{o:stl(await file.arrayBuffer()),m:ID,neg:false,col:0}],{__drop:true,filament_colour:['#de4343']},[256,256],[0,0],[])}
+ else if(/\.(gcode|gco|g)$/.test(name))await gcode(file.stream(),file.size);
+ else throw bad('I can open .gcode.3mf, .3mf, .gcode and .stl files.')
+}catch(e){postMessage({error:e.friendly?e.message:'I couldn’t read this file. It may be damaged, or made by a program I don’t know.',detail:String(e&&e.stack||e)})}};
+}
+
+const $=i=>document.getElementById(i),gl=$('c').getContext('webgl2',{antialias:true});
+const fail=m=>{ready=false;$('load').hidden=true;document.body.classList.remove('on');$('err').textContent=m;$('err').hidden=false};
+const TYPES={'Inner wall':['Inner wall','#e8c13a'],'Outer wall':['Outer wall','#f07a2c'],'Gap infill':['Gap fill','#ffffff'],'Bottom surface':['Bottom surface','#4f86e8'],'Prime tower':['Prime tower','#4fb39a'],'Internal solid infill':['Solid infill','#a05ad0'],'Sparse infill':['Sparse infill','#b03a34'],'Bridge':['Bridge','#7ec3ee'],'Floating vertical shell':['Floating shell','#2f6d8f'],'Top surface':['Top surface','#ee6a9c'],'Custom':['Other','#888888'],'Support':['Support','#3fbf5f'],'Support interface':['Support interface','#1f7d3a'],'Support transition':['Support transition','#8fdc8f'],'Overhang wall':['Overhang wall','#2438c9'],'Skirt':['Skirt','#0f8f86'],'Brim':['Brim','#0f8f86'],'Ironing':['Ironing','#f7a8b8'],'Internal Bridge':['Internal bridge','#5a86a0']};
+const typ=n=>TYPES[n]||[n,'#888888'];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+let ready=false,D,T,style,N=0,t=0,playing=false,byType=false,view='Whole',dirty=true,last=0;
+const cam={yaw:-1.2,pitch:.42,dist:430,x:128,y:120,z:88};
+
+const VS=`#version 300 es
+precision highp float;precision highp int;
+layout(location=0)in vec2 c;layout(location=1)in vec3 a;layout(location=2)in vec3 b;layout(location=3)in vec2 s;
+uniform mat4 M;uniform vec3 P[16];uniform vec3 F[8];uniform int last,cur,mode;uniform float frac;uniform bool type;
+out vec3 n;out vec3 col;
+void main(){int st=int(s.x+.5);bool ex=st>=128;
+ if(ex==(mode==1)){gl_Position=vec4(2.,2.,2.,1.);return;}
+ vec3 A=vec3(a.xy,b.z),B=b;if(gl_InstanceID==last)B=mix(A,B,frac);
+ vec2 d=B.xy-A.xy;float l=length(d);d=l>1e-5?d/l:vec2(1,0);vec2 r=vec2(-d.y,d.x);
+ float w=mode==1?.09:s.y*.005,h=mode==1?.06:.1;int k=int(c.y+.5)%4;
+ vec3 o=k==0?vec3(r*w,0):k==1?vec3(0,0,h):k==2?vec3(-r*w,0):vec3(0,0,-h);
+ n=k==0?vec3(r,0):k==1?vec3(0,0,1):k==2?vec3(-r,0):vec3(0,0,-1);
+ vec3 p=mix(A,B,c.x)+vec3(d*(c.x*2.-1.)*w*.5,mode==1?.05:-.1)+o;
+ col=mode==1?vec3(.1,.5,.85):type?P[st&15]:F[(st>>4)&7];
+ if(mode==0&&gl_InstanceID>=cur)col=mix(col,vec3(1),.18);
+ gl_Position=M*vec4(p,1);}`;
+const FS=`#version 300 es
+precision highp float;in vec3 n;in vec3 col;out vec4 o;uniform vec3 L;
+void main(){vec3 m=normalize(n);float d=max(dot(m,L),0.),u=m.z*.5+.5;o=vec4(col*(.42+.5*d+.2*u)+.07*pow(d,6.),1);}`;
+const VS2=`#version 300 es
+precision highp float;layout(location=0)in vec3 p;layout(location=1)in vec3 q;uniform mat4 M;uniform vec3 O;out vec3 n;out vec3 w;void main(){n=q;w=p+O;gl_Position=M*vec4(w,1);}`;
+const FS2=`#version 300 es
+precision highp float;in vec3 n;in vec3 w;out vec4 o;uniform vec3 C;uniform vec3 L;uniform bool bed;
+float g(float s,float k){vec2 f=abs(fract(w.xy/s-.5)-.5)*s;vec2 e=fwidth(w.xy);vec2 v=smoothstep(e*k,vec2(0),f);return max(v.x,v.y)*clamp(1.-max(e.x,e.y)/s*4.,0.,1.);}
+void main(){if(bed){float h=fract(sin(dot(floor(w.xy*2.),vec2(12.9,78.2)))*43758.5);float f=clamp(1.-max(fwidth(w.x),fwidth(w.y))*2.,0.,1.);
+ o=vec4(C*(1.+(h-.5)*.16*f)-.05*g(10.,1.2)-.1*g(50.,1.6),1);}
+ else o=vec4(C*(.45+.65*max(dot(normalize(n),L),0.)),1);}`;
+const prog=(v,f)=>{const p=gl.createProgram();for(const[k,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name.replace('[0]','');u[n]=gl.getUniformLocation(p,n)}return{p,u}};
+let pathP,meshP,vao,buf,bedV,nozV,nozN;
+
+const persp=(f,a,n,r)=>[f/a,0,0,0,0,f,0,0,0,0,(r+n)/(n-r),-1,0,0,2*r*n/(n-r),0];
+const mul=(a,b)=>{const o=[];for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o.push(s)}return o};
+function matrix(w,h){
+ const cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),cy=Math.cos(cam.yaw),sy=Math.sin(cam.yaw);
+ const f=[-cp*cy,-cp*sy,-sp],r=[-sy,cy,0],u=[-sp*cy,-sp*sy,cp];
+ const e=[cam.x-f[0]*cam.dist,cam.y-f[1]*cam.dist,cam.z-f[2]*cam.dist],dt=v=>v[0]*e[0]+v[1]*e[1]+v[2]*e[2];
+ const V=[r[0],u[0],-f[0],0,r[1],u[1],-f[1],0,r[2],u[2],-f[2],0,-dt(r),-dt(u),dt(f),1];
+ cam.r=r;cam.u=u;cam.e=e;
+ const l=[r[0]*-.45+u[0]*.45-f[0]*.77,r[1]*-.45+u[1]*.45-f[1]*.77,r[2]*-.45+u[2]*.45-f[2]*.77];cam.L=l;
+ return mul(persp(2.6*Math.min(1,w/h*1.15),w/h,Math.max(1,cam.dist/60),cam.dist+700),V)}
+const find=v=>{let a=0,b=N-1;while(a<b){const m=(a+b)>>1;if(T[m]>v)b=m;else a=m+1}return a};
+const layerOf=i=>{let a=0,b=D.z.length-1;while(a<b){const m=(a+b+1)>>1;if(D.layerStart[m]<=i)a=m;else b=m-1}return a};
+const tEnd=l=>l+1>=D.z.length?D.total:T[Math.max(0,D.layerStart[l+1]-1)],tStart=l=>l<=0?0:tEnd(l-1);
+let pts;
+function draw(){
+ const c=$('c'),dpr=Math.min(devicePixelRatio||1,matchMedia('(pointer:coarse)').matches?1.5:2),W=Math.round(c.clientWidth*dpr),H=Math.round(c.clientHeight*dpr);
+ if(!W||!H)return;if(c.width!==W||c.height!==H){c.width=W;c.height=H}
+ const done=t>=D.total,i=done?N-1:find(t),ta=i?T[i-1]:0,fr=done?1:Math.min(1,Math.max(0,(t-ta)/Math.max(.001,T[i]-ta))),L=layerOf(i);
+ const p=i*4,q=Math.max(0,i-1)*4,nx=pts[q]+(pts[p]-pts[q])*fr,ny=pts[q+1]+(pts[p+1]-pts[q+1])*fr,nz=D.z[L];
+ if(view==='Close-up'){cam.x=nx;cam.y=ny;cam.z=nz}
+ const M=matrix(W,H),bg=getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(v=>v/255);
+ gl.viewport(0,0,W,H);gl.clearColor(bg[0],bg[1],bg[2],1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
+ gl.useProgram(meshP.p);gl.uniformMatrix4fv(meshP.u.M,false,M);gl.uniform3fv(meshP.u.L,cam.L);
+ if(cam.e[2]>0){gl.uniform1i(meshP.u.bed,1);gl.uniform3f(meshP.u.C,.80,.65,.36);gl.uniform3f(meshP.u.O,0,0,-.02);gl.bindVertexArray(bedV);gl.drawArrays(gl.TRIANGLES,0,6)}
+ if(!done){gl.uniform1i(meshP.u.bed,0);gl.uniform3f(meshP.u.C,.72,.72,.74);gl.uniform3f(meshP.u.O,nx,ny,nz+.02);gl.bindVertexArray(nozV);gl.drawArrays(gl.TRIANGLES,0,nozN)}
+ const ls=D.layerStart[L],pass=(mode,from)=>{ // instance k joins point k-1 to point k
+  from=Math.max(1,from);const n=i-from+1;if(n<=0)return;gl.uniform1i(u.mode,mode);gl.uniform1i(u.last,n-1);gl.uniform1i(u.cur,view==='Whole'&&done?1e9:Math.max(0,ls-from));bind(from);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,10,n)};
+ const u=pathP.u;gl.useProgram(pathP.p);gl.uniformMatrix4fv(u.M,false,M);gl.uniform3fv(u.L,cam.L);gl.uniform1f(u.frac,fr);gl.uniform1i(u.type,byType?1:0);gl.bindVertexArray(vao);
+ pass(0,$('only').checked?ls:0);if($('trav').checked)pass(1,ls);
+ // text
+ $('layer').textContent=`Layer ${L+1} of ${D.z.length} · ${D.z[L].toFixed(1)} mm`;
+ const s=style[i],fn=D.features[s&15],fl=D.filaments[s>>4&7],chg=!done&&T[i]-ta>15;
+ const dot=document.createElement('i');dot.style.background=byType&&s>127?typ(fn)[1]:fl.color;
+ $('now').replaceChildren(...(done?['Finished']:!playing&&D.pauses.some(v=>Math.abs(v-t)<.005)?['The printer pauses here. Press Play to resume.']:chg?['Changing filament']:[dot,s>127?`${typ(fn)[0]}, ${fl.name}`:'Moving without printing']));
+ $('time').value=t/D.total*1000;$('to').textContent=`${hm(t)} / ${hm(D.total)}`;
+ const a=tStart(L),b=tEnd(L);$('inl').value=b>a?(t-a)/(b-a)*1000:1000;$('lo').textContent=ms(b-a)+' long';
+ $('time').setAttribute('aria-valuetext',$('to').textContent);cam.layer=L}
+const hm=s=>`${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`,ms=v=>{const s=Math.round(v);return s<60?`${s} s`:`${Math.floor(s/60)} min ${s%60} s`};
+function bind(f){gl.bindBuffer(gl.ARRAY_BUFFER,buf);const o=(f-1)*16;gl.vertexAttribPointer(1,3,gl.FLOAT,false,16,o);gl.vertexAttribPointer(2,3,gl.FLOAT,false,16,o+16);gl.vertexAttribPointer(3,2,gl.UNSIGNED_SHORT,false,16,o+28)}
+function mesh(a){const v=gl.createVertexArray();gl.bindVertexArray(v);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW);for(const k of[0,1]){gl.enableVertexAttribArray(k);gl.vertexAttribPointer(k,3,gl.FLOAT,false,24,k*12)}return v}
+function tools(){
+ const noz=[],R=[[.35,0],[3,3.2],[3,6],[5,6],[5,13]];for(let k=0;k<4;k++)for(let j=0;j<24;j++){const a=j/24*6.2832,b=(j+1)/24*6.2832,[r0,z0]=R[k],[r1,z1]=R[k+1],v=(r,z,g)=>[r*Math.cos(g),r*Math.sin(g),z,Math.cos(g)*(z1-z0+.01),Math.sin(g)*(z1-z0+.01),r0-r1];for(const x of[[r0,z0,a],[r0,z0,b],[r1,z1,b],[r0,z0,a],[r1,z1,b],[r1,z1,a]])noz.push(...v(...x))}
+ nozN=noz.length/6;nozV=mesh(noz);
+}
+function upload(){
+ if(!pathP){pathP=prog(VS,FS);meshP=prog(VS2,FS2);tools()}
+ if(bedV)gl.deleteVertexArray(bedV);if(buf){gl.deleteBuffer(buf);gl.deleteVertexArray(vao)}
+ bedV=mesh([[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]].map(([x,y])=>[x*D.bed[0],y*D.bed[1]]).flatMap(p=>[...p,0,0,0,1]));
+ const ab=new ArrayBuffer(N*16),f=new Float32Array(ab),h=new Uint16Array(ab);let l=0;
+ for(let i=0;i<N;i++){while(l+1<D.z.length&&D.layerStart[l+1]<=i)l++;f[i*4]=pts[i*4];f[i*4+1]=pts[i*4+1];f[i*4+2]=D.z[l];h[i*8+6]=style[i];h[i*8+7]=pts[i*4+3]}
+ vao=gl.createVertexArray();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,1,2,3,4].flatMap(k=>[0,k,1,k])),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+ buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,ab,gl.STATIC_DRAW);for(const k of[1,2,3]){gl.enableVertexAttribArray(k);gl.vertexAttribDivisor(k,1)}
+ gl.useProgram(pathP.p);const P=new Float32Array(48).fill(.5);D.features.forEach((n,i)=>P.set(rgb(typ(n)[1]),i*3));gl.uniform3fv(pathP.u.P,P);gl.uniform3fv(pathP.u.F,Array.from({length:8},(_,i)=>rgb((D.filaments[i]||D.filaments[0]).color).map(v=>Math.max(.13,v))).flat())}
+let worker,file;
+function open(f,plate){
+ if(!gl)return fail('This browser can’t show the 3D view. Try a current Chrome, Edge, Firefox or Safari.');
+ if(!f)return;if(f!==file)$('pl').hidden=true;file=f;play(false);worker?.terminate();$('err').hidden=true;$('load').hidden=false;$('load').textContent='Opening the file…';
+ const url=URL.createObjectURL(new Blob([`(${workerMain})()`],{type:'text/javascript'}));worker=new Worker(url);URL.revokeObjectURL(url);
+ worker.onerror=e=>{e.preventDefault();console.warn(e.message);fail('This file is too large or too unusual to open here.')};
+ worker.onmessage=({data:m})=>{
+  if(m.progress)$('load').textContent=m.progress;
+  else if(m.plates){$('plate').replaceChildren(...m.plates.map(n=>new Option(n,n)));$('plate').value=m.plates.includes(plate)?plate:m.plates[0];$('pl').hidden=false}
+  else if(m.error){console.warn(m.detail);fail(m.error)}
+  else{worker.terminate();worker=null;({D,pts,T,style}=m);N=D.n;try{show(f)}catch(e){console.error(e);fail('The 3D view could not start. '+e.message)}}};
+ worker.postMessage({file:f,plate})}
+function show(f){
+ document.body.classList.add('on');upload();fit();const nm=f.name.replace(/(\.gcode)?\.(3mf|gcode|gco|stl)$/i,'');$('name').textContent=nm;document.title=nm+' – Print player';$('note').textContent=D.note;$('rough').hidden=!D.rough;
+ if(D.rough){const a=document.createElement('b');a.textContent=' For the exact path, slice it in Bambu Studio and choose File > Export > Export plate sliced file.';$('note').append(a)}
+ $('jump').replaceChildren(new Option('Choose…',''),...D.jumps.map(([n],i)=>new Option(n,i)));$('load').hidden=true;ready=true;byType=false;$('only').checked=false;t=D.total;setView('Whole');key()}
+const VIEWS={'Whole':0,'Close-up':0,'Top':0,'Underside':0};
+function fit(){const[x0,y0,x1,y1,h]=D.box,x=(x0+x1)/2,y=(y0+y1)/2,m=Math.max(x1-x0,y1-y0),R=Math.hypot(x1-x0,y1-y0,h)/2;Object.assign(VIEWS,{'Whole':[-1.2,.42,Math.max(60,R*3.6)*(innerWidth<600?1.2:1),x,y,h*(innerWidth<600?.54:.45)],'Close-up':[-1.2,.6,60],'Top':[-1.5708,1.5,Math.max(50,m*2.2+h),x,y,0],'Underside':[-1.5708,-1.45,Math.max(50,m*2.4),x,y,0]})}
+function setView(v){view=v;const[a,b,c,x,y,z]=VIEWS[v];Object.assign(cam,{yaw:a,pitch:b,dist:c});if(x)Object.assign(cam,{x,y,z});for(const e of $('views').children)e.setAttribute('aria-pressed',e.textContent===v);dirty=true}
+const seek=v=>{t=Math.min(D.total,Math.max(0,v));dirty=true},play=v=>{if(v&&t>=D.total)t=0;playing=v;$('play').textContent=v?'Pause':'Play';dirty=true};
+const step=d=>{const L=cam.layer,done=t>=D.total;play(false);seek(d>0?(L+1>=D.z.length?D.total:tEnd(L+1)-.001):done||L?tEnd(L-1)-.001:0)};
+function key(){$('cf').setAttribute('aria-pressed',!byType);$('ct').setAttribute('aria-pressed',byType);$('key').replaceChildren(...(byType?D.features.filter(n=>n!=='Custom').map(typ):[]).map(([n,c])=>{const s=document.createElement('span'),i=document.createElement('i');s.className='key';i.style.background=c;s.append(i,n);return s}));dirty=true}
+function frame(n){const dt=Math.min(.1,(n-last)/1000);last=n;if(playing){const o=t;t+=dt*+$('speed').value;const w=D.pauses.find(v=>v>o+.005&&v<=t);if(w!==undefined){t=w;play(false)}if(t>=D.total){t=D.total;play(false)}dirty=true}if(dirty&&ready){dirty=false;draw()}requestAnimationFrame(frame)}
+function start(){
+ if(/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)$('file').removeAttribute('accept'); // iOS can grey out file types it doesn't know
+ $('pick').onclick=$('other').onclick=()=>$('file').click();$('file').onchange=e=>{open(e.target.files[0]);e.target.value=''};$('plate').onchange=e=>open(file,+e.target.value);
+ addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drag')});addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag');open(e.dataTransfer.files[0])});
+ for(const v in VIEWS){const b=document.createElement('button');b.textContent=v;b.onclick=()=>setView(v);$('views').append(b)}
+ $('jump').onchange=e=>{const j=D.jumps[e.target.value];if(!j)return;const v=j[1];if(v==='end')seek(D.total);else seek(typeof v==='string'?v[0]==='p'?D.pauses[v[1]]:D.changes[v[1]][2]:v===1?0:tEnd(v-1)-.001);if(typeof v==='string'&&v[0]==='c')setView('Close-up');else if(view==='Close-up')setView('Whole');e.target.value=''};
+ $('play').onclick=()=>play(!playing);$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+ $('time').oninput=e=>seek(e.target.value/1000*D.total);
+ $('inl').onpointerdown=()=>play(false);$('inl').oninput=e=>{const L=cam.layer,a=tStart(L),b=tEnd(L);seek(a+(b-a)*Math.min(.9999,Math.max(.0005,e.target.value/1000)))};
+ for(const i of['only','trav','speed'])$(i).onchange=()=>dirty=true;
+ $('cf').onclick=()=>{byType=false;key()};$('ct').onclick=()=>{byType=true;key()};
+ const c=$('c'),pt=new Map();let pinch=0;
+ const pan=(dx,dy)=>{if(view==='Close-up')return;const k=cam.dist/c.clientHeight*.8;for(const[a,i]of[['x',0],['y',1],['z',2]])cam[a]+=(-dx*cam.r[i]+dy*cam.u[i])*k};
+ const zoom=f=>{cam.dist=Math.min(1500,Math.max(12,cam.dist*f));dirty=true};
+ c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);pinch=0};
+ c.onpointerup=c.onpointercancel=e=>{pt.delete(e.pointerId);pinch=0};
+ c.oncontextmenu=e=>e.preventDefault();
+ c.onpointermove=e=>{const o=pt.get(e.pointerId);if(!o)return;const dx=e.clientX-o[0],dy=e.clientY-o[1];pt.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pt.size===2){const[a,b]=[...pt.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoom(pinch/d);pinch=d;pan(dx/2,dy/2)}
+  else if(e.shiftKey||e.buttons&6)pan(dx,dy);else{cam.yaw-=dx*.008;cam.pitch=Math.min(1.55,Math.max(-1.55,cam.pitch+dy*.008))}dirty=true};
+ c.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.001))},{passive:false});
+ addEventListener('keydown',e=>{if(!ready)return;if(e.target.closest('button,select,input'))return;if(e.key===' '){e.preventDefault();play(!playing)}else if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1)});
+ const ro=new ResizeObserver(()=>dirty=true);ro.observe(c);const mo=new MutationObserver(()=>dirty=true);mo.observe(document.documentElement,{attributes:true});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>dirty=true);
+ c.addEventListener('webglcontextlost',()=>fail('The 3D view stopped. Reload the page to start it again.'));
+ requestAnimationFrame(n=>{last=n;frame(n)})}
+start();
+}
+</script></body></html>
