@@ -60,7 +60,7 @@ body.drag::after{content:"Drop the file to open it";position:fixed;inset:12px;di
 <div id="views" role="group" aria-label="View"></div><div id="home"><div id="drop"><h1>Print player</h1><p>Open a 3D print file and watch it print, layer by layer.</p><div id="err" role="alert" hidden></div><button id="pick" class="open">Open a file</button><p>Or drop it anywhere on this page. A sliced <b>.gcode.3mf</b> or <b>.gcode</b> shows the exact path. An unsliced <b>.3mf</b> or <b>.stl</b> shows a rough preview. Files stay on this device.</p></div>
 <details id="how"><summary>How it works</summary>
 <p><b>Sliced files</b> already hold every move the nozzle will make, so you see the planned path, with its colours, pauses and supports. In Bambu Studio, slice the plate, then choose File &gt; Export &gt; Export plate sliced file.</p>
-<p><b>Unsliced files</b> hold only the shape. Print player draws a rough version of the layers and leaves out supports and extra walls. Its times are guesses.</p>
+<p><b>Unsliced files</b> hold only the shape. Print player draws a rough version of the layers, without extra walls. If supports are turned on in the file, it estimates where they go. Its times are guesses.</p>
 <p><b>Your files are private.</b> They are read inside your browser and are never uploaded.</p>
 <p>It shows the plan, so it can’t predict problems such as stringing or a print coming loose.</p></details>
 <p id="legal">Not affiliated with any print company or program.</p></div><div id="load" role="status" hidden></div><input type="file" id="file" accept=".3mf,.gcode,.gco,.stl" hidden aria-label="Print file"></div>
@@ -95,7 +95,7 @@ const zipText=async(f,z,n)=>z.has(n)?new Response(await zipStream(f,z.get(n))).t
 const TOL=.025;
 class Grow{constructor(T){this.T=T;this.a=new T(65536);this.n=0}push(v){if(this.n===this.a.length){const b=new this.T(this.n*2);b.set(this.a);this.a=b}this.a[this.n++]=v}done(){return this.a.slice(0,this.n)}}
 class Sink{
- constructor(){this.p=new Grow(Float32Array);this.t=new Grow(Float64Array);this.s=new Grow(Uint8Array);this.ls=[];this.feats=[];this.used=[];this.k=-1;this.r=[];this.x=this.y=0;this.box=[1e9,1e9,-1e9,-1e9];this.all=[1e9,1e9,-1e9,-1e9];this.fl=new Map()}
+ constructor(){this.p=new Grow(Float32Array);this.t=new Grow(Float64Array);this.s=new Grow(Uint8Array);this.ls=[];this.feats=[];this.used=[];this.k=-1;this.r=[];this.x=this.y=0;this.box=[1e9,1e9,-1e9,-1e9];this.all=[1e9,1e9,-1e9,-1e9];this.fl=new Map();this.sc=[0,0,0]}
  slot(n){let i=this.used.indexOf(n);if(i<0){this.used.push(n);i=this.used.length-1}return Math.min(i,7)}
  feat(n){let i=this.feats.indexOf(n);if(i<0&&this.feats.length<15){this.feats.push(n);i=this.feats.length-1}return i<0?15:i}
  add(x,y,l,f,tool,w,ext,nom,fx,fy){ // from fx,fy to x,y
@@ -103,7 +103,7 @@ class Sink{
   if(k!==this.k){this.flush();this.k=k;this.l=l;this.st=s;this.w=ext?Math.round(w*100):0;if(ext){this.r.push(fx,fy,nom);
    for(const b of[this.all].concat(/^(Prime tower|Skirt|Brim|Custom)/.test(f)?[]:[this.box])){b[0]=Math.min(b[0],fx);b[1]=Math.min(b[1],fy);b[2]=Math.max(b[2],fx);b[3]=Math.max(b[3],fy)}
    if(!this.fl.has(f))this.fl.set(f,new Set());this.fl.get(f).add(l+1);this.main=!/^(Prime tower|Skirt|Brim|Custom)/.test(f)}}
-  if(!ext)this.r=[x,y,nom];else{this.r.push(x,y,nom);const b=this.main?this.box:this.all;if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}}
+  if(!ext)this.r=[x,y,nom];else{this.r.push(x,y,nom);if(f.startsWith('Support')){const c=this.sc,d=Math.hypot(x-fx,y-fy);c[0]+=x*d;c[1]+=y*d;c[2]+=d}const b=this.main?this.box:this.all;if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}}
  out(x,y,n){while(this.ls.length<=this.l)this.ls.push(this.t.n);this.p.push(x);this.p.push(y);this.p.push(0);this.p.push(this.w);this.t.push(n);this.s.push(this.st)}
  flush(){const r=this.r,n=r.length/3;if(!n)return;if(!(this.st&128))this.out(r[0],r[1],r[2]);else{let s=0;
    while(s<n-1){let e=s+1;for(;e+1<n&&e-s<40;e++){const ax=r[s*3],ay=r[s*3+1],dx=r[e*3+3]-ax,dy=r[e*3+4]-ay,L=dx*dx+dy*dy;let ok=true;
@@ -115,7 +115,7 @@ const BASIC={black:[20,20,22],white:[250,250,250],grey:[140,142,140],red:[215,50
 const cname=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));let b='',d=1e9;for(const n in BASIC){const e=BASIC[n].reduce((s,v,i)=>s+(v-c[i])**2,0);if(e<d){d=e;b=n}}return b};
 const area=s=>{const p=(Array.isArray(s)?s:String(s||'').split(',')).map(v=>v.split('x').map(Number)).filter(v=>v.length===2&&v.every(isFinite));return p.length?[Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))]:[256,256]};
 const andList=a=>a.length>5?a.slice(0,5).join(', ')+' and more':a.join(' and ');
-function finish(S,{zs,chg,pauses,anch,nom,start,tot,all,cols,bed,printer,grams,rough,shown}){
+function finish(S,{zs,chg,pauses,anch,nom,start,tot,all,cols,bed,printer,grams,rough,shown,supNote}){
  S.flush();const N=S.t.n;while(zs.length>S.ls.length&&S.ls.length)zs.pop();if(N<2||!S.fl.size)throw bad('There is nothing to print in this file.');
  while(S.ls.length<zs.length)S.ls.push(N);S.ls.length=zs.length;S.ls.push(N);
  const TOT=tot||Math.max(1,nom-start),A=[[start,0]];let last=null;
@@ -132,10 +132,11 @@ function finish(S,{zs,chg,pauses,anch,nom,start,tot,all,cols,bed,printer,grams,r
  const sp=[...S.fl.get('Sparse infill')||[]].sort((a,b)=>a-b);if(sp.length)jumps.push([`Infill (layer ${sp[sp.length>>1]})`,sp[sp.length>>1]]);
  if(L>2)jumps.push([`Halfway up (layer ${mid})`,mid]);jumps.push(['Finished','end']);
  const ps=pauses.length?` The printer pauses before layer ${andList(pauses.map(p=>p[0]+1))} until someone resumes it; that wait is not in the clock.`:'';
- const note=rough?`Drawn from the model’s shape with ${shown}. It leaves out supports, extra walls and the prime tower, and the time is only a rough guess.${ps}`
-  :`The sliced path${printer?' for the '+printer:''}: ${L.toLocaleString('en')} layers${grams?`, ${grams.toFixed(1)} g`:''}, ${sup.length?`supports in layers ${sup[0]} to ${sup[sup.length-1]}`:'no supports'}.${ps} The clock starts at layer 1${all>tot&&tot?`, after about ${Math.max(1,Math.round((all-tot)/60))} min of preparation`:''}. This is the planned path, not a live print.`;
+ const note=rough?`Drawn from the model’s shape with ${shown}. ${supNote} It leaves out extra walls and the prime tower, and the time is only a rough guess.${ps}`
+  :`The sliced path${printer?' for the '+printer:''}: ${L.toLocaleString('en')} layers${grams?`, ${grams.toFixed(1)} g`:''}, ${sup.length?`supports in layers ${sup[0]} to ${sup[sup.length-1]}, drawn in green`:'no supports'}.${ps} The clock starts at layer 1${all>tot&&tot?`, after about ${Math.max(1,Math.round((all-tot)/60))} min of preparation`:''}. This is the planned path, not a live print.`;
  let b=S.box;if(b[0]>b[2])b=S.all;const f=S.feats.slice();while(f.length<16)f.push('Custom');
- const D={n:N,features:f,filaments:fil,bed,box:[...b,Math.max(...zs.slice(-1),zs[0])],jumps,layerStart:S.ls,z:zs,changes:chg.map(c=>[c[0],c[1],map(c[2])+.5]),pauses:pauses.map(p=>map(p[1])),total:TOT,rough:!!rough,note};
+ const sc=S.sc,behind=sc[2]>0&&(sc[0]/sc[2]-(b[0]+b[2])/2)*.36-(sc[1]/sc[2]-(b[1]+b[3])/2)*.93<-.12*Math.max(b[2]-b[0],b[3]-b[1]);
+ const D={n:N,behind,features:f,filaments:fil,bed,box:[...b,Math.max(...zs.slice(-1),zs[0])],jumps,layerStart:S.ls,z:zs,changes:chg.map(c=>[c[0],c[1],map(c[2])+.5]),pauses:pauses.map(p=>map(p[1])),total:TOT,rough:!!rough,note};
  const pts=S.p.done(),style=S.s.done();postMessage({D,pts,T,style},[pts.buffer,T.buffer,style.buffer])}
 // ---------- sliced G-code ----------
 const secs=s=>[...String(s).matchAll(/(\d+)\s*([dhms])/g)].reduce((a,[,v,u])=>a+v*{d:86400,h:3600,m:60,s:1}[u],0);
@@ -183,9 +184,9 @@ function paintSlot(c){ // simple codes only: 4, 8, 0C, 1C, 2C…; mixed triangle
  if(c==='4')return 1;if(c==='8')return 2;const m=/^([0-9A-F])C$/.exec(c);return m?parseInt(m[1],16)+3:0}
 function parseModel(t){const O=new Map(),items=[];let o=null;const re=/<(object|vertex|triangle|component|item)\s([^>]*)>/g;let m;
  while(m=re.exec(t)){const a=m[2];switch(m[1]){
-  case'object':o={v:[],t:[],p:[],c:[]};O.set(at(a,'id'),o);break;
+  case'object':o={v:[],t:[],p:[],sp:[],c:[]};O.set(at(a,'id'),o);break;
   case'vertex':{const q=/x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"/.exec(a);if(q)o.v.push(+q[1],+q[2],+q[3]);else o.v.push(+at(a,'x'),+at(a,'y'),+at(a,'z'));break}
-  case'triangle':{const q=/v1="(\d+)"\s+v2="(\d+)"\s+v3="(\d+)"/.exec(a);if(q)o.t.push(+q[1],+q[2],+q[3]);else o.t.push(+at(a,'v1'),+at(a,'v2'),+at(a,'v3'));const i=a.indexOf('paint_color="');o.p.push(i<0?0:paintSlot(a.slice(i+13,a.indexOf('"',i+13))));break}
+  case'triangle':{const q=/v1="(\d+)"\s+v2="(\d+)"\s+v3="(\d+)"/.exec(a);if(q)o.t.push(+q[1],+q[2],+q[3]);else o.t.push(+at(a,'v1'),+at(a,'v2'),+at(a,'v3'));const i=a.indexOf('paint_color="');o.p.push(i<0?0:paintSlot(a.slice(i+13,a.indexOf('"',i+13))));if(a.includes('paint_supports')){const c=at(a,'paint_supports')||'';o.sp[o.p.length-1]=c==='8'?-1:c.includes('4')?1:0}break}
   case'component':o.c.push({id:at(a,'objectid'),path:(at(a,'path')||'').replace(/^\//,''),m:tf(at(a,'transform'))});break;
   case'item':if(at(a,'printable')!=='0')items.push({id:at(a,'objectid'),m:tf(at(a,'transform'))})}}
  return{O,items}}
@@ -193,17 +194,17 @@ async function model3mf(f,z,plate){
  say('Reading the model…');const main='3D/3dmodel.model',files=new Map(),get=async p=>{if(!files.has(p)){if(!z.has(p))throw bad('This 3MF has no 3D model inside.');files.set(p,parseModel(await zipText(f,z,p)))}return files.get(p)};
  const root=await get(z.has(main)?main:[...z.keys()].find(n=>n.endsWith('.model'))||main),ms=await zipText(f,z,'Metadata/model_settings.config');
  let cfg={};try{cfg=JSON.parse(await zipText(f,z,'Metadata/project_settings.config')||'{}')}catch{}
- const obj=new Map();for(const m of ms.matchAll(/<object id="(\d+)">([\s\S]*?)<\/object>/g)){const head=m[2].split('<part ')[0],P=new Map();for(const p of m[2].matchAll(/<part id="(\d+)"([^>]*)>([\s\S]*?)<\/part>/g))P.set(p[1],{sub:at(p[2],'subtype')||'normal_part',ex:+(/key="extruder" value="(\d+)"/.exec(p[3])||[])[1]||0});obj.set(m[1],{ex:+(/key="extruder" value="(\d+)"/.exec(head)||[])[1]||1,P})}
+ const obj=new Map();for(const m of ms.matchAll(/<object id="(\d+)">([\s\S]*?)<\/object>/g)){const head=m[2].split('<part ')[0],P=new Map();for(const p of m[2].matchAll(/<part id="(\d+)"([^>]*)>([\s\S]*?)<\/part>/g))P.set(p[1],{sub:at(p[2],'subtype')||'normal_part',ex:+(/key="extruder" value="(\d+)"/.exec(p[3])||[])[1]||0});const su={};for(const k of['enable_support','support_type','support_threshold_angle','support_on_build_plate_only']){const v=new RegExp('key="'+k+'" value="([^"]*)"').exec(head);if(v)su[k]=v[1]}obj.set(m[1],{su,ex:+(/key="extruder" value="(\d+)"/.exec(head)||[])[1]||1,P})}
  const plates=[...ms.matchAll(/<plate>([\s\S]*?)<\/plate>/g)].map(m=>[...m[1].matchAll(/<model_instance>([\s\S]*?)<\/model_instance>/g)].map(i=>(/key="object_id" value="(\d+)"/.exec(i[1])||[])[1]+'/'+((/key="instance_id" value="(\d+)"/.exec(i[1])||[])[1]||0)));
  const cnt={},items=root.items.map(i=>({...i,key:i.id+'/'+(cnt[i.id]=(cnt[i.id]??-1)+1)}));
  const full=plates.map((p,i)=>[i,p]).filter(([,p])=>p.some(k=>items.some(i=>i.key===k)));if(full.length>1)postMessage({plates:full.map(([i])=>i+1)});
  const pi=full.length?(full.some(([i])=>i===plate-1)?plate-1:full[0][0]):-1,use=pi<0?items:items.filter(i=>plates[pi].includes(i.key));
- const bed=area(cfg.printable_area),cols=Math.max(1,Math.ceil(Math.sqrt(plates.length))),ox=pi<0?0:pi%cols*bed[0]*1.2,oy=pi<0?0:-Math.floor(pi/cols)*bed[1]*1.2,parts=[];
- const walk=async(file,id,m,set,partId)=>{const o=(await get(file)).O.get(id);if(!o)return;if(o.t.length){const pt=set&&set.P.get(partId||id)||{sub:'normal_part',ex:0};if(pt.sub==='normal_part'||pt.sub==='negative_part')parts.push({o,m,neg:pt.sub==='negative_part',col:(pt.ex||set&&set.ex||1)-1})}for(const c of o.c)await walk(c.path||file,c.id,mulT(m,c.m),set,c.id)};
+ const bed=area(cfg.printable_area),cols=Math.max(1,Math.ceil(Math.sqrt(plates.length))),ox=pi<0?0:pi%cols*bed[0]*1.2,oy=pi<0?0:-Math.floor(pi/cols)*bed[1]*1.2,parts=[],vols=[];
+ const walk=async(file,id,m,set,partId)=>{const o=(await get(file)).O.get(id);if(!o)return;if(o.t.length){const pt=set&&set.P.get(partId||id)||{sub:'normal_part',ex:0};if(pt.sub==='normal_part'||pt.sub==='negative_part')parts.push({o,m,neg:pt.sub==='negative_part',col:(pt.ex||set&&set.ex||1)-1,su:{...cfg,...set&&set.su}});else if(pt.sub==='support_blocker'||pt.sub==='support_enforcer')vols.push({o,m,add:pt.sub==='support_enforcer'})}for(const c of o.c)await walk(c.path||file,c.id,mulT(m,c.m),set,c.id)};
  const rootName=[...files.keys()][0];for(const i of use)await walk(rootName,i.id,i.m,obj.get(i.id));
  const pauses=[];const cg=[...(await zipText(f,z,'Metadata/custom_gcode_per_layer.xml')).matchAll(/<plate>([\s\S]*?)<\/plate>/g)].map(m=>m[1]).find(s=>pi<0||new RegExp('plate_info id="'+(pi+1)+'"').test(s));
  if(cg)for(const m of cg.matchAll(/<layer ([^>]*)>/g))if(at(m[1],'type')==='1')pauses.push(+at(m[1],'top_z'));
- rough(parts,cfg,bed,[ox,oy],pauses)}
+ rough(parts,cfg,bed,[ox,oy],pauses,vols)}
 function stl(buf){const d=new DataView(buf),n=buf.byteLength>84?d.getUint32(80,true):0,v=[],t=[];
  if(84+n*50===buf.byteLength&&n)for(let i=0;i<n;i++)for(let k=0;k<3;k++){for(let j=0;j<3;j++)v.push(d.getFloat32(84+i*50+12+k*12+j*4,true));t.push(i*3+k)}
  else for(const m of new TextDecoder().decode(buf).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)){v.push(+m[1],+m[2],+m[3]);t.push(t.length)}
@@ -213,7 +214,45 @@ const both=(A,B)=>{const o=[];for(const i of A)for(const j of B){const a=Math.ma
 const join=A=>{if(A.length<2)return A;A.sort((p,q)=>p[0]-q[0]);const o=[A[0].slice()];for(let i=1;i<A.length;i++){const l=o[o.length-1];if(A[i][2]===l[2]&&A[i][0]-l[1]<.02)l[1]=Math.max(l[1],A[i][1]);else o.push(A[i].slice())}return o};
 const gap=(A,v)=>A.some(i=>Math.abs(i[0]-v)<.01||Math.abs(i[1]-v)<.01)?.45:.1;
 const less=(A,B)=>{for(const j of B)A=cut(A,j[0],j[1]);return A};
-function rough(parts,cfg,bed,org,pz){
+// Estimated supports: find faces that hang over air, then drop columns from them to the bed or the model below.
+function supports({parts,vols,V,pc,nt,sx,sy,sz,org,b,zs,h,h0,sets,cfg}){
+ const L=zs.length,out=new Array(L),yes=v=>String(Array.isArray(v)?v[0]:v)==='1',num=(k,d)=>{const v=parseFloat(Array.isArray(cfg[k])?cfg[k][0]:cfg[k]);return isFinite(v)?v:d};
+ const P=parts.map(p=>{const s=p.su||{};return{on:yes(s.enable_support)&&!p.neg,man:/manual/.test(s.support_type||''),cos:Math.cos((parseFloat(s.support_threshold_angle)||30)*Math.PI/180),bed:yes(s.support_on_build_plate_only)}});
+ parts.forEach((p,i)=>{if(p.neg)P[i]=P.find(q=>q.on)||P[i]});if(!P.some(p=>p.on))return null;
+ const x0=b[0]+sx-1,y0=b[1]+sy-1,wx=b[3]-b[0]+2,wy=b[4]-b[1]+2,G=Math.max(1,Math.sqrt(wx*wy/30000)),nx=Math.ceil(wx/G),ny=Math.ceil(wy/G),R=Math.SQRT1_2,W=.45;
+ const solid=(l,X,Y)=>{if(l<0||l>=L)return false;const A=sets[0][l].get(Math.floor((Y-X)*R/W));if(!A)return false;const u=(X+Y)*R;for(const i of A)if(u>=i[0]&&u<=i[1])return true;return false};
+ const vt=vols.map(({o,m,add})=>{const T=[];for(let i=0;i<o.t.length;i++){const q=o.t[i]*3,x=o.v[q],y=o.v[q+1],z=o.v[q+2];T.push(x*m[0]+y*m[3]+z*m[6]+m[9]-org[0]+sx,x*m[1]+y*m[4]+z*m[7]+m[10]-org[1]+sy,x*m[2]+y*m[5]+z*m[8]+m[11]+sz)}return{T,add}});
+ // height of triangle T[i..i+8] above X,Y, or NaN outside it
+ const over=(T,i,X,Y)=>{const ax=T[i],ay=T[i+1],bx=T[i+3]-ax,by=T[i+4]-ay,cx=T[i+6]-ax,cy=T[i+7]-ay,d=bx*cy-by*cx;if(Math.abs(d)<1e-9)return NaN;const px=X-ax,py=Y-ay,u=(px*cy-py*cx)/d,v=(bx*py-by*px)/d;return u<0||v<0||u+v>1?NaN:T[i+2]+u*(T[i+5]-T[i+2])+v*(T[i+8]-T[i+2])};
+ const within=(T,X,Y,Z)=>{const z=[];for(let i=0;i<T.length;i+=9){const v=over(T,i,X+.0013,Y+.0007);if(v>Z)z.push(v)}return z.length%2===1};
+ const gapL=Math.round(Math.max(0,num('support_top_z_distance',.2))/h),ifc=Math.max(0,Math.round(num('support_interface_top_layers',2))),hit=new Map(),T=new Float64Array(9);let ti=0;
+ parts.forEach((p,pi)=>{const n=p.o.t.length/3,c=P[pi];for(let i=0;i<n;i++,ti++){if(!c.on)continue;const o=ti*9;for(let j=0;j<9;j+=3){T[j]=V[o+j]+sx;T[j+1]=V[o+j+1]+sy;T[j+2]=V[o+j+2]+sz}
+  const ux=T[3]-T[0],uy=T[4]-T[1],uz=T[5]-T[2],vx=T[6]-T[0],vy=T[7]-T[1],vz=T[8]-T[2],nz=ux*vy-uy*vx,nl=Math.hypot(uy*vz-uz*vy,uz*vx-ux*vz,nz);if(!(nz<-1e-9))continue;
+  const paint=p.o.sp&&p.o.sp[i]||0,steep=-nz/nl<=c.cos;if(paint<0||(steep||c.man)&&paint<1&&!vt.some(v=>v.add))continue;
+  const i0=Math.max(0,Math.ceil((Math.min(T[0],T[3],T[6])-x0)/G-.5)),i1=Math.min(nx-1,Math.floor((Math.max(T[0],T[3],T[6])-x0)/G-.5)),j0=Math.max(0,Math.ceil((Math.min(T[1],T[4],T[7])-y0)/G-.5)),j1=Math.min(ny-1,Math.floor((Math.max(T[1],T[4],T[7])-y0)/G-.5));
+  for(let gj=j0;gj<=j1;gj++)for(let gi=i0;gi<=i1;gi++){const X=x0+(gi+.5)*G,Y=y0+(gj+.5)*G,z=over(T,0,X,Y);if(!(z>h0/2))continue;
+   const f=Math.max(1,Math.floor((z-h0+h/2)/h+1e-6)+1);if(f>=L+1||!(solid(f,X,Y)||solid(f+1,X,Y))||solid(f-1,X,Y))continue; // f: first model layer above the face
+   let force=paint>0,no=false;for(const v of vt)if(within(v.T,X,Y,z+.05)){if(v.add)force=true;else no=true}
+   if(no||!force&&(steep||c.man))continue;const l=f-1-gapL;if(l<0)continue;
+   if(c.bed){let d=l;while(d>=0&&!solid(d,X,Y))d--;if(d>=0)continue}
+   hit.set(l*nx*ny+gj*nx+gi,force)}}});
+ // drop specks too small to need support
+ const N=nx*ny,seen=new Set(),at=Array.from({length:L},()=>[]);for(const k of hit.keys()){if(seen.has(k))continue;const q=[k];seen.add(k);let keep=false;for(let i=0;i<q.length;i++){const k=q[i],l=Math.floor(k/N),c=k%N,gi=c%nx,gj=(c-gi)/nx;keep=keep||hit.get(k);for(let dl=-3;dl<=3;dl++)for(let a=-1;a<2;a++)for(let e=-1;e<2;e++){if(gi+a<0||gi+a>=nx||gj+e<0||gj+e>=ny)continue;const m=(l+dl)*N+(gj+e)*nx+gi+a;if(hit.has(m)&&!seen.has(m)){seen.add(m);q.push(m)}}}
+  if(keep||q.length*G*G>=3)for(const k of q)at[Math.floor(k/N)].push(k%N)}
+ const M=new Uint8Array(N);let live=new Set(),any=false;
+ for(let l=L-1;l>=0;l--){if(l%50===0)say('Working out the supports…');for(const c of at[l]){M[c]=ifc+1;live.add(c)}if(!live.size)continue;
+  for(const c of live){const gi=c%nx,gj=(c-gi)/nx;if(solid(l,x0+(gi+.5)*G,y0+(gj+.5)*G)){M[c]=0;live.delete(c)}}
+  const o=[],i2=W/2,X=i=>x0+i*G,Y=j=>y0+j*G,g=(i,j)=>i<0||j<0||i>=nx||j>=ny?0:M[j*nx+i];let a0=nx,a1=-1,b0=ny,b1=-1;for(const c of live){const i=c%nx,j=(c-i)/nx;a0=Math.min(a0,i);a1=Math.max(a1,i);b0=Math.min(b0,j);b1=Math.max(b1,j)}
+  const run=(from,to,test,put)=>{let s=-1;for(let i=from;i<=to+1;i++){const t=i<=to&&test(i);if(t&&s<0)s=i;else if(!t&&s>=0){put(s,i);s=-1}}};
+  for(let j=b0;j<=b1;j++){
+   run(a0,a1,i=>g(i,j)>1,(s,e)=>{for(let k=0,m=Math.max(1,Math.round(G/.5));k<m;k++){const y=Y(j)+(k+.5)*G/m;o.push(k&1?[X(e)-i2,y,X(s)+i2,y,1]:[X(s)+i2,y,X(e)-i2,y,1])}});
+   if(j%Math.max(1,Math.round(3/G))===1)run(a0,a1,i=>g(i,j)===1,(s,e)=>o.push([X(s)+i2,Y(j+.5),X(e)-i2,Y(j+.5),0]));
+   run(a0,a1,i=>g(i,j)===1&&!g(i,j-1),(s,e)=>o.push([X(s)+i2,Y(j)+i2,X(e)-i2,Y(j)+i2,0]));
+   run(a0,a1,i=>g(i,j)===1&&!g(i,j+1),(s,e)=>o.push([X(e)-i2,Y(j+1)-i2,X(s)+i2,Y(j+1)-i2,0]))}
+  for(let i=a0;i<=a1;i++){run(b0,b1,j=>g(i,j)===1&&!g(i-1,j),(s,e)=>o.push([X(i)+i2,Y(e)-i2,X(i)+i2,Y(s)+i2,0]));run(b0,b1,j=>g(i,j)===1&&!g(i+1,j),(s,e)=>o.push([X(i+1)-i2,Y(s)+i2,X(i+1)-i2,Y(e)-i2,0]))}
+  if(o.length){out[l]=o;any=true}for(const c of live)if(M[c]>1)M[c]--}
+ return any?out:[]}
+function rough(parts,cfg,bed,org,pz,vols=[]){
  if(!parts.some(p=>!p.neg))throw bad('There is no printable model on this plate.');
  const one=(k,d)=>{const v=parseFloat(Array.isArray(cfg[k])?cfg[k][0]:cfg[k]);return isFinite(v)&&v>0?v:d},h=one('layer_height',.2),h0=one('initial_layer_print_height',h),W=.45,shell=Math.max(1,Math.round(one('top_shell_layers',4))),dens=Math.min(1,(parseFloat(cfg.sparse_infill_density)||0)/100||(cfg.sparse_infill_density===undefined?.15:0)),every=dens>0?Math.max(1,Math.round(1/dens)):0;
  // world triangles
@@ -240,10 +279,13 @@ function rough(parts,cfg,bed,org,pz){
      if(q>p)M.set(n,[...cut(A,p,q),...both(A,[[p,q]]).map(v=>[v[0],v[1],co[i]])])}}
    for(const[n,A]of M)M.set(n,join(A));
    sets[a].push(M)}}
+ const sup=supports({parts,vols,V,pc,nt,sx,sy,sz,org,b,zs,h,h0,sets,cfg}),supF=(parseInt(cfg.support_filament)||0)-1,supI=(parseInt(cfg.support_interface_filament)||0)-1;
  // drawing
  const S=new Sink(),chg=[],pauses=[],E=[];let x=bed[0]/2,y=bed[1]/2,nom=0,tool=-1;pz=pz.slice().sort((a,b)=>a-b);
  const go=(X,Y,l,f,c,ext,sp)=>{const d=Math.hypot(X-x,Y-y);if(d<1e-4&&!ext)return;nom+=d/sp+(ext?0:.03);S.add(X,Y,l,f,c,W,ext,nom,x,y);x=X;y=Y};
  const inside=(s,pred,X,Y)=>{const w={};for(const q of s)if(pred(q[4])&&q[1]>Y!==q[3]>Y&&X<q[0]+(q[2]-q[0])*(Y-q[1])/(q[3]-q[1]))w[q[4]]=(w[q[4]]||0)+(q[3]>q[1]?1:-1);return Object.values(w).some(Boolean)};
+ const props=(l,k)=>{const Q=sup[l].filter(q=>q[4]===k);if(!Q.length)return;const c=(k?supI:supF)<0?(tool<0?parts[0].col:tool):k?supI:supF;if(c!==tool){if(tool>=0){chg.push([l,c,nom]);nom+=90}tool=c}
+  for(const q of Q){const r=Math.hypot(q[2]-x,q[3]-y)<Math.hypot(q[0]-x,q[1]-y)?[q[2],q[3],q[0],q[1]]:q;go(r[0],r[1],l,'',c,false,500);go(r[2],r[3],l,k?'Support interface':'Support',c,true,150)}};
  for(let l=0;l<L;l++){if(l%50===0)say(`Drawing the preview… ${Math.round(l/L*100)}%`);
   while(pz.length&&zs[l]>=pz[0]-.001){pz.shift();pauses.push([l,nom])}
   let s=segs[l];const t0=nom;
@@ -260,12 +302,14 @@ function rough(parts,cfg,bed,org,pz){
   for(const n of[...M.keys()].sort((p,q)=>p-q)){const A=M.get(n),g=d=>l+d<0||l+d>=L?E:sets[a][l+d].get(n)||E;let core=A;for(const d of near)core=both(both(core,g(d)),g(-d));
    const topS=less(A,g(1)),sol=less(less(A,core),topS),dir=n&1;const put=(i,arr)=>{for(const[p,q,c]of join(arr)){const P=p+gap(A,p),Q=q-gap(A,q);if(Q-P>W*.2)fill[i].push([n,dir?Q:P,dir?P:Q,c])}};
    put(0,sol);if(every&&n%every===0)put(1,core);put(2,topS)}
+  const pre=tool;if(sup&&sup[l]&&supI>=0&&supI===tool)props(l,1);
   const colors=[...new Set([...lines.map(q=>q[4]),...fill.flat().map(q=>q[3])])].sort((p,q)=>(q===tool)-(p===tool)||p-q);
   for(const c of colors){if(c!==tool){if(tool>=0){chg.push([l,c,nom]);nom+=90}tool=c}
    for(const q of lines)if(q[4]===c){if(Math.hypot(q[0]-x,q[1]-y)>.02)go(q[0],q[1],l,'',c,false,500);go(q[2],q[3],l,'Outer wall',c,true,90)}
    fill.forEach((F,i)=>{let pn=null;for(const[n,p,q,cc]of F)if(cc===c){const v=(n+.5)*W,P=u=>a?[(u+v)*R,(v-u)*R]:[(u-v)*R,(u+v)*R],A=P(p),B=P(q);const name=i===1?'Sparse infill':l===0?'Bottom surface':i===2?'Top surface':'Internal solid infill';go(A[0],A[1],l,name,c,pn===n-1&&i!==1&&Math.hypot(A[0]-x,A[1]-y)<W*3,180);go(B[0],B[1],l,name,c,true,l?200:80);pn=n}})}
+  if(sup&&sup[l]){props(l,0);if(!(supI>=0&&supI===pre))props(l,1)}
   nom=Math.max(nom,t0+4);segs[l]=null}
- finish(S,{zs,chg,pauses,anch:[],nom,start:0,tot:0,all:0,cols:cfg.filament_colour||[],bed,rough:true,shown:`one wall and ${Math.round(dens*100)}% infill at ${h} mm layers`})}
+ finish(S,{zs,chg,pauses,anch:[],nom,start:0,tot:0,all:0,cols:cfg.filament_colour||[],bed,rough:true,shown:`one wall and ${Math.round(dens*100)}% infill at ${h} mm layers`,supNote:sup===null?(cfg.enable_support===undefined?'The file has no support settings, so no supports are drawn.':'Supports are off in this file, so none are drawn.'):sup.length?'Supports are an estimate of where the slicer would put them; their exact shape will differ. They are drawn in green so you can tell them apart.':/manual/.test(cfg.support_type||'')?'Supports are set to manual and none are marked in this file, so none are drawn.':'Supports are on, but the preview found nowhere that needs them.'})}
 // ---------- entry ----------
 onmessage=async({data:{file,plate}})=>{try{
  const head=new Uint8Array(await file.slice(0,4).arrayBuffer()),name=file.name.toLowerCase();
@@ -289,7 +333,7 @@ const cam={yaw:-1.2,pitch:.42,dist:430,x:128,y:120,z:88};
 const VS=`#version 300 es
 precision highp float;precision highp int;
 layout(location=0)in vec2 c;layout(location=1)in vec3 a;layout(location=2)in vec3 b;layout(location=3)in vec2 s;
-uniform mat4 M;uniform vec3 P[16];uniform vec3 F[8];uniform int last,cur,mode;uniform float frac;uniform bool type;
+uniform mat4 M;uniform vec3 P[16];uniform vec3 F[8];uniform int last,cur,mode;uniform float frac;uniform bool type;uniform int sup;
 out vec3 n;out vec3 col;
 void main(){int st=int(s.x+.5);bool ex=st>=128;
  if(ex==(mode==1)){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -299,7 +343,7 @@ void main(){int st=int(s.x+.5);bool ex=st>=128;
  vec3 o=k==0?vec3(r*w,0):k==1?vec3(0,0,h):k==2?vec3(-r*w,0):vec3(0,0,-h);
  n=k==0?vec3(r,0):k==1?vec3(0,0,1):k==2?vec3(-r,0):vec3(0,0,-1);
  vec3 p=mix(A,B,c.x)+vec3(d*(c.x*2.-1.)*w*.5,mode==1?.05:-.1)+o;
- col=mode==1?vec3(.1,.5,.85):type?P[st&15]:F[(st>>4)&7];
+ col=mode==1?vec3(.1,.5,.85):type?P[st&15]:F[(st>>4)&7];if(mode==0&&!type&&((sup>>(st&15))&1)==1)col=mix(col,vec3(.2,.78,.38),.8);
  if(mode==0&&gl_InstanceID>=cur)col=mix(col,vec3(1),.18);
  gl_Position=M*vec4(p,1);}`;
 const FS=`#version 300 es
@@ -348,7 +392,7 @@ function draw(){
  // text
  $('layer').textContent=`Layer ${L+1} of ${D.z.length} · ${D.z[L].toFixed(1)} mm`;
  const s=style[i],fn=D.features[s&15],fl=D.filaments[s>>4&7],chg=!done&&T[i]-ta>15;
- const dot=document.createElement('i');dot.style.background=byType&&s>127?typ(fn)[1]:fl.color;
+ const dot=document.createElement('i');dot.style.background=(byType||fn.startsWith('Support'))&&s>127?typ(fn)[1]:fl.color;
  $('now').replaceChildren(...(done?['Finished']:!playing&&D.pauses.some(v=>Math.abs(v-t)<.005)?['The printer pauses here. Press Play to resume.']:chg?['Changing filament']:[dot,s>127?`${typ(fn)[0]}, ${fl.name}`:'Moving without printing']));
  $('time').value=t/D.total*1000;$('to').textContent=`${hm(t)} / ${hm(D.total)}`;
  const a=tStart(L),b=tEnd(L);$('inl').value=b>a?(t-a)/(b-a)*1000:1000;$('lo').textContent=ms(b-a)+' long';
@@ -368,7 +412,7 @@ function upload(){
  for(let i=0;i<N;i++){while(l+1<D.z.length&&D.layerStart[l+1]<=i)l++;f[i*4]=pts[i*4];f[i*4+1]=pts[i*4+1];f[i*4+2]=D.z[l];h[i*8+6]=style[i];h[i*8+7]=pts[i*4+3]}
  vao=gl.createVertexArray();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,1,2,3,4].flatMap(k=>[0,k,1,k])),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
  buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,ab,gl.STATIC_DRAW);for(const k of[1,2,3]){gl.enableVertexAttribArray(k);gl.vertexAttribDivisor(k,1)}
- gl.useProgram(pathP.p);const P=new Float32Array(48).fill(.5);D.features.forEach((n,i)=>P.set(rgb(typ(n)[1]),i*3));gl.uniform3fv(pathP.u.P,P);gl.uniform3fv(pathP.u.F,Array.from({length:8},(_,i)=>rgb((D.filaments[i]||D.filaments[0]).color).map(v=>Math.max(.13,v))).flat())}
+ gl.useProgram(pathP.p);const P=new Float32Array(48).fill(.5);D.features.forEach((n,i)=>P.set(rgb(typ(n)[1]),i*3));gl.uniform3fv(pathP.u.P,P);gl.uniform1i(pathP.u.sup,D.features.reduce((m,n,i)=>n.startsWith('Support')?m|1<<i:m,0));gl.uniform3fv(pathP.u.F,Array.from({length:8},(_,i)=>rgb((D.filaments[i]||D.filaments[0]).color).map(v=>Math.max(.13,v))).flat())}
 let worker,file;
 function open(f,plate){
  if(!gl)return fail('This browser can’t show the 3D view. Try a current Chrome, Edge, Firefox or Safari.');
@@ -386,7 +430,7 @@ function show(f){
  if(D.rough){const a=document.createElement('b');a.textContent=' For the exact path, slice it in Bambu Studio and choose File > Export > Export plate sliced file.';$('note').append(a)}
  $('jump').replaceChildren(new Option('Choose…',''),...D.jumps.map(([n],i)=>new Option(n,i)));$('load').hidden=true;ready=true;byType=false;$('only').checked=false;t=D.total;setView('Whole');key()}
 const VIEWS={'Whole':0,'Close-up':0,'Top':0,'Underside':0};
-function fit(){const[x0,y0,x1,y1,h]=D.box,x=(x0+x1)/2,y=(y0+y1)/2,m=Math.max(x1-x0,y1-y0),R=Math.hypot(x1-x0,y1-y0,h)/2;Object.assign(VIEWS,{'Whole':[-1.2,.42,Math.max(60,R*3.6)*(innerWidth<600?1.2:1),x,y,h*(innerWidth<600?.54:.45)],'Close-up':[-1.2,.6,60],'Top':[-1.5708,1.5,Math.max(50,m*2.2+h),x,y,0],'Underside':[-1.5708,-1.45,Math.max(50,m*2.4),x,y,0]})}
+function fit(){const[x0,y0,x1,y1,h]=D.box,x=(x0+x1)/2,y=(y0+y1)/2,m=Math.max(x1-x0,y1-y0),R=Math.hypot(x1-x0,y1-y0,h)/2;const yaw=D.behind?1.94:-1.2;Object.assign(VIEWS,{'Whole':[yaw,.42,Math.max(60,R*3.6)*(innerWidth<600?1.2:1),x,y,h*(innerWidth<600?.54:.45)],'Close-up':[yaw,.6,60],'Top':[-1.5708,1.5,Math.max(50,m*2.2+h),x,y,0],'Underside':[-1.5708,-1.45,Math.max(50,m*2.4),x,y,0]})}
 function setView(v){view=v;const[a,b,c,x,y,z]=VIEWS[v];Object.assign(cam,{yaw:a,pitch:b,dist:c});if(x)Object.assign(cam,{x,y,z});for(const e of $('views').children)e.setAttribute('aria-pressed',e.textContent===v);dirty=true}
 const seek=v=>{t=Math.min(D.total,Math.max(0,v));dirty=true},play=v=>{if(v&&t>=D.total)t=0;playing=v;$('play').textContent=v?'Pause':'Play';dirty=true};
 const step=d=>{const L=cam.layer,done=t>=D.total;play(false);seek(d>0?(L+1>=D.z.length?D.total:tEnd(L+1)-.001):done||L?tEnd(L-1)-.001:0)};
